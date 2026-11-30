@@ -198,7 +198,7 @@ class DiscLibraryActivity:Activity(){
     override fun onCreate(state:Bundle?){
         super.onCreate(state);window.decorView.systemUiVisibility=5894
         if(Build.VERSION.SDK_INT>=28){val attrs=window.attributes;attrs.layoutInDisplayCutoutMode=WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;window.attributes=attrs}
-        root=FrameLayout(this);libraryView=LibraryView();root.addView(libraryView,FrameLayout.LayoutParams(-1,-1));setContentView(root);render()
+        root=FrameLayout(this);libraryView=LibraryView();root.addView(libraryView,FrameLayout.LayoutParams(-1,-1));setContentView(root);render();libraryView.requestFocus()
         libraryView.postDelayed({if(!isFinishing&&!isDestroyed&&!coverAttempted){coverAttempted=true;downloadCovers(false)}},450)
     }
     override fun onWindowFocusChanged(hasFocus:Boolean){super.onWindowFocusChanged(hasFocus);if(hasFocus)window.decorView.systemUiVisibility=5894}
