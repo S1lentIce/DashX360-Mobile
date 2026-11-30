@@ -1,0 +1,22 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp"
+    android:height="28dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+  <!-- Green circle -->
+  <path
+      android:fillColor="#5DC21E"
+      android:pathData="M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2z"/>
+  <!-- Silver sphere highlight -->
+  <path
+      android:fillColor="#FFFFFF"
+      android:fillAlpha="0.25"
+      android:pathData="M12,3c-4.97,0 -9,4.03 -9,9 0,1.2 0.24,2.35 0.67,3.4C5.12,9.35 8.24,5.1 12,3z"/>
+  <!-- Xbox X cuts -->
+  <path
+      android:fillColor="#E0E0E0"
+      android:pathData="M7.5,7.5 L10.5,12 L7,17.5 C8.3,18.7 10.1,19.5 12,19.5 C13.9,19.5 15.7,18.7 17,17.5 L13.5,12 L16.5,7.5 C15.2,6.3 13.6,5.5 12,5.5 C10.4,5.5 8.8,6.3 7.5,7.5z"/>
+  <path
+      android:fillColor="#107C10"
+      android:pathData="M12,7 L10,12 L12,17 L14,12z"/>
+</vector>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DashX360</string>
+    <string name="blade_marketplace">MARKETPLACE</string>
+    <string name="blade_xboxlive">XBOX LIVE</string>
+    <string name="blade_games">GAMES</string>
+    <string name="blade_media">MEDIA</string>
+    <string name="blade_system">SYSTEM</string>
+
+    <string name="default_gamertag">Player 1</string>
+    <string name="default_gamerscore">12,450 G</string>
+
+    <string name="btn_select">Select</string>
+    <string name="btn_back">Back</string>
+    <string name="btn_details">Details</string>
+    <string name="btn_guide">Xbox Guide</string>
+    <string name="btn_switch_blade">Change Blade</string>
+</resources>

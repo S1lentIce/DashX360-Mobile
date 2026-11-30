@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Xbox 360 Core Colors -->
+    <color name="xbox_green">#107C10</color>
+    <color name="xbox_green_light">#5DC21E</color>
+    <color name="xbox_green_dark">#084008</color>
+    
+    <!-- Blade Colors -->
+    <color name="blade_marketplace_primary">#D97706</color>
+    <color name="blade_marketplace_dark">#78350F</color>
+    <color name="blade_marketplace_tab">#F59E0B</color>
+
+    <color name="blade_xboxlive_primary">#EA580C</color>
+    <color name="blade_xboxlive_dark">#7C2D12</color>
+    <color name="blade_xboxlive_tab">#F97316</color>
+
+    <color name="blade_games_primary">#16A34A</color>
+    <color name="blade_games_dark">#0F4A1E</color>
+    <color name="blade_games_tab">#22C55E</color>
+
+    <color name="blade_media_primary">#0284C7</color>
+    <color name="blade_media_dark">#0C4A6E</color>
+    <color name="blade_media_tab">#0EA5E9</color>
+
+    <color name="blade_system_primary">#6D28D9</color>
+    <color name="blade_system_dark">#3B0764</color>
+    <color name="blade_system_tab">#8B5CF6</color>
+
+    <!-- General UI Colors -->
+    <color name="bg_dark">#0A0E0C</color>
+    <color name="text_white">#F5F5F5</color>
+    <color name="text_secondary">#B0B0B0</color>
+    <color name="item_focus">#60FFFFFF</color>
+    <color name="item_unfocus">#20FFFFFF</color>
+    <color name="guide_frosted_bg">#EE121815</color>
+</resources>
