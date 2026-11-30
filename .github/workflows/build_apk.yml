@@ -1,33 +1,41 @@
 name: Build DashX360 Android APK
+
 on:
   push:
-    branches: [ "**" ] # Executa em qualquer branch (main, master, etc.)
+    branches: [ "**" ]
   pull_request:
-  workflow_dispatch: # Permite disparar manualmente pelo botão "Run workflow"
+  workflow_dispatch:
+
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout Código
         uses: actions/checkout@v4
+
       - name: Configurar JDK 17
         uses: actions/setup-java@v4
         with:
           java-version: '17'
           distribution: 'temurin'
-      - name: Configurar Android SDK
-        uses: android-actions/setup-android@v3
+
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v3
-      - name: Garantir Gradle Wrapper
+
+      - name: Aceitar Licenças do Android SDK
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+
+      - name: Compilar APK (assembleDebug)
         run: |
           if [ ! -f "gradlew" ]; then
-            echo "Arquivo gradlew nao encontrado. Gerando Gradle Wrapper automaticamente..."
+            echo "Gerando Gradle Wrapper..."
             gradle wrapper --gradle-version 8.7
           fi
           chmod +x gradlew
-      - name: Compilar APK (assembleDebug)
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
       - name: Publicar APK nos Artefatos
         uses: actions/upload-artifact@v4
         with:
