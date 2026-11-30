@@ -104,11 +104,16 @@ jobs:
           version=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)
           code=$(sed -n 's/.*versionCode = \([0-9]*\).*/\1/p' app/build.gradle.kts)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$code" =~ ^[0-9]+$ ]]
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           if [[ -z "$SIGNING_KEY" ]]; then
             tag="v$version-preview"
             if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
             cp debug/*.apk DashX360-preview.apk
-            gh release create "$tag" DashX360-preview.apk --target "$GITHUB_SHA" --prerelease --title "DashX360 $version Preview" --notes "Debug preview. Stable signing not configured. Original resources are imported locally."
+            signer=$("$tools/apksigner" verify --print-certs DashX360-preview.apk | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
+            test -n "$signer"
+            export VERSION="$version" CODE="$code" TAG="$tag" SIGNER="$signer" APK="DashX360-preview.apk"
+            python3 tools/update_manifest.py > update.json
+            gh release create "$tag" DashX360-preview.apk update.json --target "$GITHUB_SHA" --prerelease --title "DashX360 $version Preview" --notes "Preview signing is temporary. Update discovery is supported; in-place install requires matching certificates."
             exit 0
           fi
           test -n "$STORE_PASSWORD" && test -n "$KEY_PASSWORD" && test -n "$KEY_ALIAS"
@@ -122,6 +127,8 @@ jobs:
           "$tools/zipalign" -p -f 4 unsigned/*-unsigned.apk aligned.apk
           "$tools/apksigner" sign --ks "$keyfile" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out DashX360.apk aligned.apk
           "$tools/apksigner" verify --verbose DashX360.apk
-          export VERSION="$version" CODE="$code" TAG="$tag"
-          python3 -c 'import os,json,hashlib; p="DashX360.apk"; print(json.dumps({"versionName":os.environ["VERSION"],"versionCode":int(os.environ["CODE"]),"sha256":hashlib.sha256(open(p,"rb").read()).hexdigest(),"url":"https://github.com/"+os.environ["GITHUB_REPOSITORY"]+"/releases/download/"+os.environ["TAG"]+"/"+p}))' > update.json
+          signer=$("$tools/apksigner" verify --print-certs DashX360.apk | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
+          test -n "$signer"
+          export VERSION="$version" CODE="$code" TAG="$tag" SIGNER="$signer" APK="DashX360.apk"
+          python3 tools/update_manifest.py > update.json
           gh release create "$tag" DashX360.apk update.json --target "$GITHUB_SHA" --title "DashX360 $version" --notes "Signed Android release with verified in-app updates. Original graphics are imported locally." --latest

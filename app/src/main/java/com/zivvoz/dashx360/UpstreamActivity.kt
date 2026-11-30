@@ -201,7 +201,7 @@ class UpstreamActivity : Activity() {
         if(Build.VERSION.SDK_INT>=30){window.setDecorFitsSystemWindows(false);window.insetsController?.apply{hide(WindowInsets.Type.systemBars());systemBarsBehavior=WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE}}
         else window.decorView.systemUiVisibility = 5894
     }
-    override fun onResume(){super.onResume();runCatching{immersive()};installedCache=null;if(::scene.isInitialized)scene.requestFocus()}
+    override fun onResume(){super.onResume();runCatching{immersive()};installedCache=null;if(::scene.isInitialized){scene.requestFocus();runCatching{updater.resumeInstaller()};scene.postDelayed({if(!isFinishing&&!isDestroyed&&!recoveryMode)runCatching{updater.check(false)}},6000)}}
     override fun onWindowFocusChanged(hasFocus:Boolean){super.onWindowFocusChanged(hasFocus);if(hasFocus)runCatching{immersive()}}
     private fun chooseZip(){
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{
@@ -394,7 +394,8 @@ class UpstreamActivity : Activity() {
         when {
             id=="home.pins"->library("pins")
             id=="home.recent"->library("recent")
-            id=="home.open-tray" || id=="games.mygames" || id.contains("OpenMyGames")->library("games")
+            id=="home.open-tray"->startActivity(Intent(this,DiscLibraryActivity::class.java).putExtra("tray",true))
+            id=="games.mygames" || id.contains("OpenMyGames")->library("games")
             id=="apps.myapps" || id.contains("OpenMyApps")->library("apps")
             id.contains("Profile",true)->profile()
             id.contains("Search",true)->search()
