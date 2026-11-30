@@ -1,4 +1,4 @@
-name: Build DashX360 Android APK
+name: Build and release DashX360 Android
 on:
   push:
     branches: ["**"]
@@ -24,10 +24,68 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - name: Build APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Build APKs
+        run: gradle assembleDebug assembleRelease --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: DashX360-upstream-port-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DashX360-unsigned-release
+          path: app/build/outputs/apk/release/*-unsigned.apk
+          if-no-files-found: error
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: dashx360-releases
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      SIGNING_KEY: ${{ secrets.DASHX360_KEYSTORE_BASE64 }}
+      STORE_PASSWORD: ${{ secrets.DASHX360_STORE_PASSWORD }}
+      KEY_PASSWORD: ${{ secrets.DASHX360_KEY_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.DASHX360_KEY_ALIAS }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: DashX360-upstream-port-debug
+          path: debug
+      - uses: actions/download-artifact@v4
+        with:
+          name: DashX360-unsigned-release
+          path: unsigned
+      - name: Publish release
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)
+          code=$(sed -n 's/.*versionCode = \([0-9]*\).*/\1/p' app/build.gradle.kts)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$code" =~ ^[0-9]+$ ]]
+          if [[ -z "$SIGNING_KEY" ]]; then
+            tag="v$version-preview"
+            if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
+            cp debug/*.apk DashX360-preview.apk
+            gh release create "$tag" DashX360-preview.apk --target "$GITHUB_SHA" --prerelease --title "DashX360 $version Preview" --notes "Debug preview. Stable signing not configured. Original resources are imported locally."
+            exit 0
+          fi
+          test -n "$STORE_PASSWORD" && test -n "$KEY_PASSWORD" && test -n "$KEY_ALIAS"
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
+          keyfile="$RUNNER_TEMP/dashx360-release.jks"
+          trap 'rm -f "$keyfile"' EXIT
+          printf '%s' "$SIGNING_KEY" | base64 -d > "$keyfile"
+          chmod 600 "$keyfile"
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/zipalign" -p -f 4 unsigned/*-unsigned.apk aligned.apk
+          "$tools/apksigner" sign --ks "$keyfile" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out DashX360.apk aligned.apk
+          "$tools/apksigner" verify --verbose DashX360.apk
+          export VERSION="$version" CODE="$code" TAG="$tag"
+          python3 -c 'import os,json,hashlib; p="DashX360.apk"; print(json.dumps({"versionName":os.environ["VERSION"],"versionCode":int(os.environ["CODE"]),"sha256":hashlib.sha256(open(p,"rb").read()).hexdigest(),"url":"https://github.com/"+os.environ["GITHUB_REPOSITORY"]+"/releases/download/"+os.environ["TAG"]+"/"+p}))' > update.json
+          gh release create "$tag" DashX360.apk update.json --target "$GITHUB_SHA" --title "DashX360 $version" --notes "Signed Android release with verified in-app updates. Original graphics are imported locally." --latest
