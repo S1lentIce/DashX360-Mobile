@@ -26,6 +26,7 @@ class DiscLibraryActivity:Activity(){
     private val folder by lazy{File(getExternalFilesDir(null)?:filesDir,"virtual-discs").apply{mkdirs()}}
     private lateinit var column:LinearLayout
     private var working=false
+    private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
     private fun discs():List<JSONObject> = runCatching{val a=JSONArray(prefs.getString("items","[]")?:"[]");(0 until a.length()).map{a.getJSONObject(it)}}.getOrDefault(emptyList())
     private fun save(items:List<JSONObject>){prefs.edit().putString("items",JSONArray(items).toString()).apply()}
     private fun coreReady():Boolean=Build.SUPPORTED_ABIS.contains("arm64-v8a")&&Build.VERSION.SDK_INT>=29&&runCatching{Class.forName("xendroid.compose.Emulator",false,classLoader);true}.getOrDefault(false)
@@ -38,7 +39,7 @@ class DiscLibraryActivity:Activity(){
         val bar=LinearLayout(this)
         fun button(label:String,action:()->Unit){bar.addView(Button(this).apply{text=label;isAllCaps=false;setOnClickListener{action()}})}
         button("Insert disc"){if(!working)startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="*/*";addCategory(Intent.CATEGORY_OPENABLE)},501)}
-        button("System info"){AlertDialog.Builder(this).setTitle("Xbox 360 compatibility").setMessage("ARM64: "+Build.SUPPORTED_ABIS.joinToString()+"\nAndroid: "+Build.VERSION.SDK_INT+"\nVulkan: "+packageManager.hasSystemFeature("android.hardware.vulkan.version")+"\nCore: "+if(coreReady())"included (experimental)" else "not bundled").setPositiveButton("OK",null).show()}
+        button("System info"){AlertDialog.Builder(this).setTitle("Xbox 360 compatibility").setMessage("ARM64: "+Build.SUPPORTED_ABIS.joinToString()+"\nAndroid: "+Build.VERSION.SDK_INT+"\nVulkan: "+packageManager.hasSystemFeature("android.hardware.vulkan.version")+"\nCore: "+(if(coreReady())"included (experimental)" else "not bundled")).setPositiveButton("OK",null).show()}
         button("Back"){finish()}
         column.addView(bar)
         val scroll=HorizontalScrollView(this);val strip=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
@@ -50,7 +51,7 @@ class DiscLibraryActivity:Activity(){
             card.addView(TextView(this).apply{text=name;setTextColor(0xFF333333.toInt());maxLines=3;textSize=16f})
             card.setOnClickListener{if(!file.isFile){Toast.makeText(this,"Disc missing",Toast.LENGTH_SHORT).show()}else if(coreReady()){startActivity(Intent(this,NativeDiscActivity::class.java).putExtra("path",file.absolutePath))}else AlertDialog.Builder(this).setTitle("Core not installed").setMessage("This build contains the disc library, but not the native emulator. Use the ARM64 experimental build when available.").setPositiveButton("OK",null).show()}
             card.setOnLongClickListener{AlertDialog.Builder(this).setTitle(name).setItems(arrayOf("Rename","Remove imported copy")){_,i->if(i==0){val input=EditText(this).apply{setText(name)};AlertDialog.Builder(this).setTitle("Rename").setView(input).setPositiveButton("Save"){_,_->save(discs().map{if(it.optString("file")==item.optString("file"))it.put("name",input.text.toString().take(100))else it});render()}.show()}else AlertDialog.Builder(this).setTitle("Remove disc copy?").setMessage("Your original file is not deleted.").setPositiveButton("Remove"){_,_->file.delete();save(discs().filter{it.optString("file")!=item.optString("file")});render()}.setNegativeButton("Cancel",null).show()}.show();true}
-            strip.addView(card,LinearLayout.LayoutParams(190,260).apply{setMargins(8,8,8,8)})
+            strip.addView(card,LinearLayout.LayoutParams(dp(156),dp(216)).apply{setMargins(dp(5),dp(5),dp(5),dp(5))})
         }
         if(discs().isEmpty())strip.addView(TextView(this).apply{text="No discs. Select Insert disc to add your own ISO or XEX.";setTextColor(Color.WHITE);textSize=20f;setPadding(15,35,15,20)})
         scroll.addView(strip);column.addView(scroll,LinearLayout.LayoutParams(-1,0,1f));setContentView(column)

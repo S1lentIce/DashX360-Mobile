@@ -70,7 +70,7 @@ class NativeDiscActivity:Activity(),SurfaceHolder.Callback{
         if((e.source and InputDevice.SOURCE_JOYSTICK)!=InputDevice.SOURCE_JOYSTICK)return super.onGenericMotionEvent(e)
         if(ready()){
             val axes=listOf(e.getAxisValue(MotionEvent.AXIS_X),e.getAxisValue(MotionEvent.AXIS_Y),e.getAxisValue(MotionEvent.AXIS_Z),e.getAxisValue(MotionEvent.AXIS_RZ))
-            axes.forEachIndexed{i,v->val magnitude=if(abs(v)<.12f)0 else (abs(v).coerceAtMost(1f)*32767).toInt();val k=16+i*2;input(k,v<0&&magnitude>0,if(v<0)magnitude else 0);input(k+1,v>0&&magnitude>0,if(v>0)magnitude else 0)}
+            axes.forEachIndexed{i,v->val magnitude=if(abs(v)<.12f)0 else (abs(v).coerceAtMost(1f)*32767).toInt();val k=listOf(16,17,20,21)[i];input(k,v<0&&magnitude>0,if(v<0)magnitude else 0);input(k+2,v>0&&magnitude>0,if(v>0)magnitude else 0)}
         };return true
     }
     override fun onBackPressed(){if(!booted){finish();return};runCatching{call("pause")};AlertDialog.Builder(this).setTitle("Xbox Guide").setItems(arrayOf("Resume game","Exit to dashboard")){_,i->if(i==0)runCatching{call("resume")}else finish()}.setOnCancelListener{runCatching{call("resume")}}.show()}

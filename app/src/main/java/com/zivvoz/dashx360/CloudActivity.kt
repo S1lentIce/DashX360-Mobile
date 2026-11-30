@@ -16,6 +16,7 @@ class CloudActivity: Activity(){
     private lateinit var root:FrameLayout
     private lateinit var toolbar:LinearLayout
     private lateinit var status:TextView
+    private var rendererGone=false
     private var custom:View?=null
     private var customCallback:WebChromeClient.CustomViewCallback?=null
     private var initial="https://www.xbox.com/pt-BR/play"
@@ -48,7 +49,7 @@ class CloudActivity: Activity(){
             override fun onPageStarted(v:WebView,url:String?,favicon:android.graphics.Bitmap?){status.text="Connecting to Xbox…"}
             override fun onPageFinished(v:WebView,url:String?){status.text="";CookieManager.getInstance().flush()}
             override fun onReceivedError(v:WebView,r:WebResourceRequest,e:WebResourceError){if(r.isForMainFrame)status.text="Connection failed — use Reload or supported browser"}
-            override fun onRenderProcessGone(v:WebView,d:RenderProcessGoneDetail):Boolean{(v.parent as? ViewGroup)?.removeView(v);v.destroy();finish();return true}
+            override fun onRenderProcessGone(v:WebView,d:RenderProcessGoneDetail):Boolean{rendererGone=true;(v.parent as? ViewGroup)?.removeView(v);v.destroy();finish();return true}
         }
         web.webChromeClient=object:WebChromeClient(){
             override fun onShowCustomView(view:View,callback:CustomViewCallback){
@@ -74,13 +75,13 @@ class CloudActivity: Activity(){
         if(state==null||web.restoreState(state)==null)web.loadUrl(initial)
     }
     private fun leaveFullscreen(){custom?.let{root.removeView(it)};custom=null;customCallback?.onCustomViewHidden();customCallback=null;web.visibility=View.VISIBLE;toolbar.visibility=View.VISIBLE}
-    override fun onSaveInstanceState(out:Bundle){if(::web.isInitialized)web.saveState(out);super.onSaveInstanceState(out)}
+    override fun onSaveInstanceState(out:Bundle){if(::web.isInitialized&&!rendererGone)web.saveState(out);super.onSaveInstanceState(out)}
     override fun onBackPressed(){if(!::web.isInitialized){finish();return};when{custom!=null->leaveFullscreen();toolbar.visibility==View.GONE->toolbar.visibility=View.VISIBLE;web.canGoBack()->web.goBack();else->finish()}}
     override fun dispatchKeyEvent(event:KeyEvent):Boolean{
         if(event.action==KeyEvent.ACTION_DOWN&&event.keyCode==KeyEvent.KEYCODE_BUTTON_MODE){AlertDialog.Builder(this).setTitle("Xbox Guide").setItems(arrayOf("Resume cloud session","Dashboard","Show controls")){_,i->when(i){1->finish();2->{leaveFullscreen();toolbar.visibility=View.VISIBLE}}}.show();return true}
         return super.dispatchKeyEvent(event)
     }
-    override fun onPause(){if(::web.isInitialized){web.onPause();CookieManager.getInstance().flush()};super.onPause()}
-    override fun onResume(){super.onResume();if(::web.isInitialized)web.onResume();window.decorView.systemUiVisibility=5894}
-    override fun onDestroy(){if(::web.isInitialized){web.stopLoading();(web.parent as? ViewGroup)?.removeView(web);web.destroy()};super.onDestroy()}
+    override fun onPause(){if(::web.isInitialized&&!rendererGone){web.onPause();CookieManager.getInstance().flush()};super.onPause()}
+    override fun onResume(){super.onResume();if(::web.isInitialized&&!rendererGone)web.onResume();window.decorView.systemUiVisibility=5894}
+    override fun onDestroy(){if(::web.isInitialized&&!rendererGone){web.stopLoading();(web.parent as? ViewGroup)?.removeView(web);web.destroy()};super.onDestroy()}
 }
