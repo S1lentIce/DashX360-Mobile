@@ -25,7 +25,7 @@ jobs:
         with:
           gradle-version: '8.7'
       - name: Build APKs
-        run: gradle assembleDebug assembleRelease --no-daemon --stacktrace
+        run: gradle testDebugUnitTest assembleDebug assembleRelease --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: DashX360-upstream-port-debug

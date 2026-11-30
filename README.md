@@ -73,3 +73,6 @@ Adds per-disc shader pipeline thread, audio queue and Vulkan draw-split controls
 
 ## v0.7.0 — Next-generation core laboratory
 Keeps pinned baseline XenDroid for releases. Adds isolated Xendroid+ build/contract validation and a separate lab application ID; CI does not distribute the combined lab APK pending license review. Performance reports now use sampled native sliding-window FPS, retain the previous report, record device/GPU/core/config identity and support copying diagnostics. No speed increase or candidate runtime compatibility is claimed. See docs/CORE-LAB.md.
+
+## v0.7.1 — Universal hardware policy
+Auto profile for untouched games, conservative Adreno thread budgets and stock fallback on other/unclassified GPUs. Hardware diagnostics read actual Vulkan GPU identity after native launch, SoC, RAM and available CPU count. Reports include profile/hardware and cautious recommendations. Adds policy unit tests to release gate. No measured speedup, universal device support, new core or custom drivers claimed. See docs/HARDWARE-PROFILES.md.

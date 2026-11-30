@@ -136,15 +136,32 @@ class DiscLibraryActivity:Activity(){
     }
     private fun gameSettings(id:String,name:String){
         val config=getSharedPreferences("emu_settings",0)
-        choose(name+" • Settings",listOf("settings" to "Graphics and performance","gamepad" to ("Touch controls: "+if(config.getBoolean(id+".touch",true))"On" else "Off"),"speed" to ("FPS overlay: "+if(config.getBoolean(id+".fps",false))"On" else "Off"),"settings" to ("Control opacity: "+config.getInt(id+".opacity",65)+"%"),"speed" to "Last performance report","back" to "Return to library")){i->
+        choose(name+" • Settings",listOf("settings" to "Graphics and performance","gamepad" to ("Touch controls: "+if(config.getBoolean(id+".touch",true))"On" else "Off"),"speed" to ("FPS overlay: "+if(config.getBoolean(id+".fps",false))"On" else "Off"),"settings" to ("Control opacity: "+config.getInt(id+".opacity",65)+"%"),"speed" to "Last performance report","info" to "Hardware & compatibility","back" to "Return to library")){i->
             when(i){
                 0->graphicsSettings(id,name)
                 1->{config.edit().putBoolean(id+".touch",!config.getBoolean(id+".touch",true)).apply();gameSettings(id,name)}
                 2->{config.edit().putBoolean(id+".fps",!config.getBoolean(id+".fps",false)).apply();gameSettings(id,name)}
                 3->{val opacity=config.getInt(id+".opacity",65);config.edit().putInt(id+".opacity",if(opacity>=100)25 else minOf(100,opacity+25)).apply();gameSettings(id,name)}
                 4->performanceReport(id,name)
+                5->hardwareMenu{gameSettings(id,name)}
             }
         }
+    }
+    private fun hardwareMenu(back:()->Unit){
+        val device=HardwareProbe.inspect(this)
+        val profile=device.profile
+        val rows=listOf(
+            "info" to ("GPU: "+device.gpu),
+            "info" to ("SoC: "+device.soc),
+            "info" to ("RAM: "+device.ramMiB+" MiB / free "+device.availableMiB+" MiB"),
+            "info" to ("CPU threads available: "+device.cores),
+            "info" to ("ARM64: "+device.arm64+" • Vulkan: "+device.vulkan),
+            "settings" to ("Auto tier: "+profile.tier.name),
+            "settings" to ("Auto shader threads: "+(profile.threads?.toString()?:"Core default")),
+            "info" to profile.rationale,
+            "back" to "Back"
+        )
+        choose("Hardware & compatibility",rows){i->if(i==rows.lastIndex)back()else hardwareMenu(back)}
     }
     private fun performanceReport(id:String,name:String){
         val report=SessionPerformance.read(this,id)
@@ -159,6 +176,8 @@ class DiscLibraryActivity:Activity(){
             rows.add("info" to ("Thermal status: "+report.optInt("thermalStatus",-1)+" • Samples: "+report.optInt("samples")))
             rows.add("info" to ("Core: "+report.optString("backend","Legacy report")))
             rows.add("info" to ("GPU: "+report.optString("gpu","Unknown")))
+            rows.add("info" to ("Profile: "+report.optString("graphicsProfile","Unknown")))
+            rows.add("info" to HardwarePolicy.advice(report.optDouble("averageSampleFps"),report.optInt("samples"),report.optInt("thermalStatus",-1)))
             if(previous!=null)rows.add("speed" to ("Previous sampled FPS: "+String.format(java.util.Locale.US,"%.1f",previous.optDouble("averageSampleFps"))))
             rows.add("info" to "Copy diagnostic report")
         }
@@ -176,8 +195,9 @@ class DiscLibraryActivity:Activity(){
     private fun graphicsSettings(id:String,name:String){
         val graphics=GameGraphics(getSharedPreferences("emu_settings",0),id)
         fun on(v:Boolean)=if(v)"On" else "Off"
+        val hardware=HardwareProbe.inspect(this).profile
         val choices=listOf(
-            "settings" to "Preset: "+graphics.profile,
+            "settings" to ("Preset: "+graphics.profile+if(graphics.profile=="Auto")" / "+hardware.tier.name else ""),
             "image" to "Render scale: "+graphics.scale+"x",
             "speed" to "Frame limit: "+graphics.fpsName(),
             "image" to "Guest display: "+graphics.displayName(),
@@ -189,7 +209,7 @@ class DiscLibraryActivity:Activity(){
         )
         choose(name+" • Graphics",choices){i->
             when(i){
-                0->choose("Graphics preset",listOf("settings" to "Default / inherit core settings","speed" to "Performance • 1x / 30 FPS","image" to "Quality • 1x / 60 FPS","gamepad" to "Compatibility • no async skipping")){j->graphics.preset(listOf("Default","Performance","Quality","Compatibility")[j]);graphicsSettings(id,name)}
+                0->choose("Graphics preset",listOf("settings" to "Auto / detect hardware","settings" to "Default / inherit core settings","speed" to "Performance • 1x / 30 FPS","image" to "Quality • 1x / 60 FPS","gamepad" to "Compatibility • no async skipping")){j->graphics.preset(listOf("Auto","Default","Performance","Quality","Compatibility")[j]);graphicsSettings(id,name)}
                 1->{graphics.cycleScale();graphicsSettings(id,name)}
                 2->{graphics.cycleFps();graphicsSettings(id,name)}
                 3->{graphics.cycleDisplay();graphicsSettings(id,name)}
@@ -247,10 +267,7 @@ class DiscLibraryActivity:Activity(){
     private fun save(items:List<JSONObject>){prefs.edit().putString("items",JSONArray(items).toString()).apply()}
     private fun coreIncluded():Boolean=runCatching{Class.forName("xendroid.compose.Emulator",false,classLoader);true}.getOrDefault(false)
     private fun coreReady():Boolean=Build.SUPPORTED_ABIS.contains("arm64-v8a")&&Build.VERSION.SDK_INT>=29&&packageManager.hasSystemFeature("android.hardware.vulkan.version")&&coreIncluded()
-    private fun showCoreStatus(){
-        val reason=if(!coreIncluded())"Emulator missing from APK" else "ARM64 / Android 10 / Vulkan required"
-        choose("Xbox 360 compatibility",listOf("info" to reason,"info" to "ABI: "+Build.SUPPORTED_ABIS.joinToString(),"info" to "Android API "+Build.VERSION.SDK_INT,"back" to "Return to library")){}
-    }
+    private fun showCoreStatus(){hardwareMenu{}}
     private fun visibleDiscs()=discs().filter{(!favoritesOnly||it.optBoolean("favorite"))&&it.optString("name").contains(filter,true)}.let{if(sortMode==1)it.asReversed()else it.sortedBy{g->g.optString("name").lowercase()}}
     private fun selectFile(){if(!working)startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="*/*";addCategory(Intent.CATEGORY_OPENABLE)},501)}
     private fun filterMenu(){

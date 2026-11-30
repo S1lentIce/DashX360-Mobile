@@ -92,8 +92,11 @@ class NativeDiscActivity:Activity(),SurfaceHolder.Callback{
             assets.open("config/default_config.toml").use{input->defaults.outputStream().use{input.copyTo(it)}}
             if(!config.exists())defaults.copyTo(config)
             val session=File(storage,"dashx360-session.config.toml")
-            GameGraphics(settings,gameId).writeSession(config,session)
-            performance?.configure(gpu,session)
+            val hardware=HardwareProbe.inspect(this,gpu)
+            HardwareProbe.remember(this,hardware)
+            val graphics=GameGraphics(settings,gameId)
+            graphics.writeSession(config,session,hardware.profile)
+            performance?.configure(gpu,session,hardware,graphics.profile)
             val uriList=File(storage,"uri_info_list.json");if(!uriList.exists())uriList.writeText("{}")
             type=Class.forName("xendroid.compose.Emulator")
             type!!.getMethod("load_library").invoke(null)

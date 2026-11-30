@@ -20,9 +20,12 @@ class SessionPerformance(private val context:Context,id:String){
     private var highestThermal=-1
     private var gpu="Unknown"
     private var configHash="Unknown"
+    private var hardware:JSONObject?=null
+    private var graphicsProfile="Unknown"
     private val backend=if(context.packageName.endsWith(".corelab"))"Xendroid+ lab" else "XenDroid"
     private val started=System.currentTimeMillis()
-    fun configure(gpuName:String,config:File){
+    fun configure(gpuName:String,config:File,device:HardwareProbe.Device,profile:String){
+        hardware=device.json();graphicsProfile=profile
         gpu=gpuName.take(160)
         configHash=runCatching{
             MessageDigest.getInstance("SHA-256").digest(config.readBytes()).joinToString(""){"%02x".format(it)}
@@ -51,7 +54,7 @@ class SessionPerformance(private val context:Context,id:String){
                 .put("averageSampleFrameMs",if(msCount>0)msSum/msCount else JSONObject.NULL).put("thermalStatus",highestThermal)
                 .put("time",System.currentTimeMillis()).put("started",started)
                 .put("backend",backend).put("version",version).put("gpu",gpu).put("device",Build.MANUFACTURER+" "+Build.MODEL)
-                .put("androidApi",Build.VERSION.SDK_INT).put("configSha256",configHash).put("fpsMethod","native sliding-window average sampled once per second")
+                .put("androidApi",Build.VERSION.SDK_INT).put("hardware",hardware?:JSONObject.NULL).put("graphicsProfile",graphicsProfile).put("configSha256",configHash).put("fpsMethod","native sliding-window average sampled once per second")
             write(file,data.toString())
         }
     }

@@ -20,7 +20,8 @@ class GameGraphics(private val prefs:SharedPreferences,private val id:String){
     fun cycleThreads(){prefs.edit().putInt(id+".pipelineThreads",cycle(threads,listOf(1,2,3,4,5))).putString(id+".preset","Custom").apply()}
     fun cycleAudio(){prefs.edit().putInt(id+".audioFrames",cycle(audioFrames,listOf(8,16,24,32))).putString(id+".preset","Custom").apply()}
     fun cycleSplit(){prefs.edit().putInt(id+".splitDraws",cycle(splitDraws,listOf(0,650,1300,2000))).putString(id+".preset","Custom").apply()}
-    val profile get()=prefs.getString(id+".preset","Default")?:"Default"
+    private val keys=listOf("scale","limit","display","async","vsync","shaders","pipelineThreads","audioFrames","splitDraws")
+    val profile get()=prefs.getString(id+".preset",null)?:if(keys.any{prefs.contains(id+"."+it)})"Custom" else "Auto"
     private fun cycle(current:Int,valid:List<Int>)=valid[(valid.indexOf(current)+1).coerceAtLeast(0)%valid.size]
     fun cycleScale(){prefs.edit().putInt(id+".scale",cycle(scale,listOf(1,2,3))).putString(id+".preset","Custom").apply()}
     fun cycleFps(){prefs.edit().putInt(id+".limit",cycle(fps,listOf(0,30,45,60,90,120))).putString(id+".preset","Custom").apply()}
@@ -30,6 +31,7 @@ class GameGraphics(private val prefs:SharedPreferences,private val id:String){
         val e=prefs.edit()
         listOf("pipelineThreads","audioFrames","splitDraws").forEach{e.remove(id+"."+it)}
         when(name){
+            "Auto","Default"->{keys.forEach{e.remove(id+"."+it)};e.putString(id+".preset",name).apply();return}
             "Performance"->{e.putInt(id+".scale",1).putInt(id+".limit",30).putInt(id+".display",8).putBoolean(id+".async",true).putBoolean(id+".vsync",true).putBoolean(id+".shaders",true)}
             "Quality"->{e.putInt(id+".scale",1).putInt(id+".limit",60).putInt(id+".display",8).putBoolean(id+".async",true).putBoolean(id+".vsync",true).putBoolean(id+".shaders",true)}
             "Compatibility"->{e.putInt(id+".scale",1).putInt(id+".limit",30).putInt(id+".display",8).putBoolean(id+".async",false).putBoolean(id+".vsync",true).putBoolean(id+".shaders",true)}
@@ -38,9 +40,15 @@ class GameGraphics(private val prefs:SharedPreferences,private val id:String){
     }
     fun displayName()=when(display){0->"640 x 480";16->"1920 x 1080";else->"1280 x 720"}
     fun fpsName()=if(fps==0)"Unlimited" else "$fps FPS"
-    fun writeSession(base:File,dest:File){
+    fun writeSession(base:File,dest:File,device:HardwarePolicy.Profile?=null){
         val overrides=linkedMapOf<String,String>()
         fun add(section:String,key:String,value:Any){overrides["$section.$key"]=value.toString()}
+        // Auto is conservative, and explicitly stored settings always take precedence.
+        if(profile=="Auto"&&device?.threads!=null){
+            add("GPU","draw_resolution_scale_x",1);add("GPU","draw_resolution_scale_y",1)
+            add("Vulkan","vulkan_pipeline_creation_threads",device.threads)
+            add("GPU","store_shaders",true)
+        }
         // Only explicitly changed preferences override the inherited config.
         if(prefs.contains(id+".scale")){add("GPU","draw_resolution_scale_x",scale);add("GPU","draw_resolution_scale_y",scale)}
         if(prefs.contains(id+".limit"))add("GPU","framerate_limit",fps)
