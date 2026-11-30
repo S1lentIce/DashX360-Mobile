@@ -51,9 +51,10 @@ class DiscLibraryActivity:Activity(){
             val ok=runCatching{
                 for(item in missing){
                     if(Thread.currentThread().isInterrupted)break
-                    val match=catalog.exact(item.optString("name"),item.optString("titleId"))?:continue
+                    val actualId=item.optString("titleId").ifBlank{catalog.xexTitleId(File(folder,item.optString("file")))?:""}
+                    val match=catalog.exact(item.optString("name"),actualId)?:continue
                     if(runCatching{catalog.download(match,coverFile(item.optString("file")))}.getOrDefault(false)){
-                        item.put("titleId",match.optString("id"));item.put("catalogTitle",match.optString("title"));count++
+                        item.put("titleId",match.optString("id"));item.put("catalogTitle",match.optString("title"));item.put("publisher",match.optString("publisher"));item.put("developer",match.optString("developer"));item.put("releaseDate",match.optString("release_date"));count++
                     }
                 }
                 val updated=missing.associateBy{it.optString("file")}
@@ -87,18 +88,24 @@ class DiscLibraryActivity:Activity(){
     private fun showOptions(item:JSONObject){
         if(working){Toast.makeText(this,"Please finish the current library operation",Toast.LENGTH_SHORT).show();return}
         val id=item.optString("file");val name=item.optString("name");val file=File(folder,id)
-        AlertDialog.Builder(this).setTitle(name).setItems(arrayOf("Play disc","Insert without playing","Change cover","Rename","Game details","Remove imported copy","Search cover online","Toggle favorite")){_,i->
+        AlertDialog.Builder(this).setTitle(name).setItems(arrayOf("Play disc","Insert without playing","Change cover","Rename","Game details","Remove imported copy","Search cover online","Toggle favorite","Game settings")){_,i->
             when(i){
                 0->play(item)
                 1->{prefs.edit().putString("inserted",id).apply();render()}
                 2->requestCover(id)
                 3->{val field=EditText(this).apply{setText(name)};AlertDialog.Builder(this).setTitle("Rename").setView(field).setPositiveButton("Save"){_,_->val n=field.text.toString().trim().take(100);if(n.isNotBlank()){save(discs().map{if(it.optString("file")==id)it.put("name",n)else it});render()}}.setNegativeButton("Cancel",null).show()}
-                4->AlertDialog.Builder(this).setTitle(name).setMessage("Format: "+file.extension.uppercase()+"\nSize: "+android.text.format.Formatter.formatFileSize(this,file.length())+"\n"+(if(file.exists())"Local copy available" else "File missing")+"\n"+(if(coreReady())"Experimental core available" else "Native core not included")).setPositiveButton("Back",null).show()
+                4->AlertDialog.Builder(this).setTitle(name).setMessage("Title ID: "+item.optString("titleId","Unknown")+"\nPublisher: "+item.optString("publisher","Unknown")+"\nDeveloper: "+item.optString("developer","Unknown")+"\nRelease: "+item.optString("releaseDate","Unknown")+"\nFormat: "+file.extension.uppercase()+"\nSize: "+android.text.format.Formatter.formatFileSize(this,file.length())+"\n"+(if(file.exists())"Local copy available" else "File missing")+"\n"+(if(coreReady())"Experimental core available" else "Native core not included")).setPositiveButton("Back",null).show()
                 6->searchCover(item)
+                8->gameSettings(id,name)
                 7->{save(discs().map{if(it.optString("file")==id)it.put("favorite",!it.optBoolean("favorite"))else it});render()}
                 5->AlertDialog.Builder(this).setTitle("Remove imported copy?").setMessage("Your original file is not deleted.").setPositiveButton("Remove"){_,_->if(file.exists()&&!file.delete()){Toast.makeText(this,"Unable to delete local copy",Toast.LENGTH_SHORT).show();return@setPositiveButton};coverFile(id).delete();save(discs().filter{it.optString("file")!=id});if(tray==id)prefs.edit().remove("inserted").apply();render()}.setNegativeButton("Cancel",null).show()
             }
         }.setNegativeButton("Back",null).show()
+    }
+    private fun gameSettings(id:String,name:String){
+        val config=getSharedPreferences("emu_settings",0)
+        val values=booleanArrayOf(config.getBoolean(id+".touch",true),config.getBoolean(id+".fps",false))
+        AlertDialog.Builder(this).setTitle(name+" • Controller settings").setMultiChoiceItems(arrayOf("Virtual controls (when no physical controller)","FPS counter"),values){_,i,v->values[i]=v}.setPositiveButton("Save"){_,_->config.edit().putBoolean(id+".touch",values[0]).putBoolean(id+".fps",values[1]).commit()}.setNegativeButton("Cancel",null).show()
     }
     private fun importCover(uri:Uri,id:String){
         if(working||discs().none{it.optString("file")==id})return
@@ -125,7 +132,7 @@ class DiscLibraryActivity:Activity(){
         val file=File(folder,item.optString("file"))
         if(!file.isFile){Toast.makeText(this,"Disc missing",Toast.LENGTH_SHORT).show();return}
         prefs.edit().putString("inserted",file.name).apply()
-        if(coreReady())startActivity(Intent(this,NativeDiscActivity::class.java).putExtra("path",file.absolutePath))
+        if(coreReady())startActivity(Intent(this,NativeDiscActivity::class.java).putExtra("path",file.absolutePath).putExtra("name",item.optString("name")))
         else AlertDialog.Builder(this).setTitle("Disc inserted").setMessage("The disc is ready, but this build does not include the Xbox 360 emulator.").setPositiveButton("OK",null).show()
         render()
     }

@@ -86,7 +86,6 @@ class UpstreamActivity : Activity() {
     private fun achievements(){awards.refreshLegacy();startActivity(Intent(this,PlayerCenterActivity::class.java).putExtra("page","achievements"))}
     private fun announceUnlocked(items:List<LocalAchievements.Award>){
         if(items.isEmpty())return
-        val msg=items.joinToString(" • "){it.title+" "+it.points+" G"}
         items.lastOrNull()?.let{AchievementNotice.show(this,it.title,it.points)}
     }
     private fun themeMenu(){

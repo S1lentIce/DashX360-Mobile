@@ -41,3 +41,6 @@ Persistent launcher-only achievements with dated unlocks and cumulative gamersco
 
 ## v0.6.0 — Player center and artwork
 Automatic Xbox 360 box art uses the public xenia-manager/x360db catalog, local cache, unique title or explicit ID matching, user-confirmed search for ambiguous titles, and manual cover overrides. No ROM downloads. The library adds title search, favorites and import ordering. The profile and achievement screens use a Metro-style player center; unlocks display a local animated banner. Native experimental sessions add touch digital buttons, FPS toggle and Guide options. Native playback, analog touch sticks, official Xbox Live services, cloud streaming compatibility, original 3D avatars, per-title graphics and complete Blades parity remain unverified or unimplemented. The stable preview still does not bundle the native core; permanent signing remains owner-configured.
+
+## v0.6.1
+Adds bounded XEX2 Title ID parsing, matched catalog publisher/developer/release data, touch analog sticks and per-disc touch/FPS preferences. ISO/ZAR Title IDs still rely on title or filename; no native runtime or official Xbox account verification claimed. Configurable graphics, cloud streaming playback, and complete original interface parity remain pending.

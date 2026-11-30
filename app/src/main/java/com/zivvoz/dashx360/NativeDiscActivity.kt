@@ -28,6 +28,10 @@ class NativeDiscActivity:Activity(),SurfaceHolder.Callback{
     private val handler=android.os.Handler(android.os.Looper.getMainLooper())
     private var fpsView:TextView?=null
     private var showFps=false
+    private var gameId=""
+    private var gameName="Xbox 360 game"
+    private var touchEnabled=true
+    private val settings by lazy{getSharedPreferences("emu_settings",0)}
     private val ticker=object:Runnable{override fun run(){if(closing)return;val v=fpsView;v?.visibility=if(showFps)View.VISIBLE else View.GONE;if(showFps&&ready()){val fps=runCatching{(call("average_fps") as Number).toDouble()}.getOrDefault(0.0);v?.text=String.format(java.util.Locale.US,"%.1f FPS",fps)};handler.postDelayed(this,1000)}}
     private val ints=Int::class.javaPrimitiveType!!
     private val bool=Boolean::class.javaPrimitiveType!!
@@ -42,6 +46,8 @@ class NativeDiscActivity:Activity(),SurfaceHolder.Callback{
             val path=File(intent.getStringExtra("path")?:error("No disc")).canonicalFile
             val folder=File(getExternalFilesDir(null)?:filesDir,"virtual-discs").canonicalFile
             require(path.parentFile==folder&&path.isFile)
+            gameId=path.name;gameName=intent.getStringExtra("name")?:gameName
+            touchEnabled=settings.getBoolean(gameId+".touch",true);showFps=settings.getBoolean(gameId+".fps",false)
             // Avoid the upstream Application's eager native initialization in the dashboard process.
             val app=Class.forName("xendroid.compose.Application")
             app.getField("ctx").set(null,applicationContext)
@@ -66,7 +72,7 @@ class NativeDiscActivity:Activity(),SurfaceHolder.Callback{
             val view=SurfaceView(this).apply{isFocusableInTouchMode=true;holder.addCallback(this@NativeDiscActivity)}
             val root=FrameLayout(this)
             root.addView(view,FrameLayout.LayoutParams(-1,-1))
-            controls=TouchPad().apply{visibility=if(hasController())View.GONE else View.VISIBLE}
+            controls=TouchPad().apply{visibility=if(!touchEnabled||hasController())View.GONE else View.VISIBLE}
             root.addView(controls,FrameLayout.LayoutParams(-1,-1))
             val guide=TextView(this).apply{text="☰";textSize=24f;setTextColor(Color.WHITE);setBackgroundColor(0x66333333);gravity=Gravity.CENTER;setOnClickListener{onBackPressed()}}
             root.addView(guide,FrameLayout.LayoutParams(dp(48),dp(40),Gravity.TOP or Gravity.CENTER_HORIZONTAL))
@@ -85,13 +91,50 @@ class NativeDiscActivity:Activity(),SurfaceHolder.Callback{
     private inner class TouchPad:View(this@NativeDiscActivity){
         private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
         private val held=mutableMapOf<Int,Int>()
+        private val sticks=mutableMapOf<Int,Int>()
+        private val positions=mutableMapOf<Int,Pair<Float,Float>>()
+        private fun center(i:Int)=width*(if(i==0).35f else .65f) to height*.72f
+        private fun stickRadius()=minOf(width,height)*.125f
         private val buttons=listOf(Triple(0,"◀",.08f to .76f),Triple(1,"▲",.15f to .64f),Triple(2,"▶",.22f to .76f),Triple(3,"▼",.15f to .88f),Triple(4,"A",.88f to .88f),Triple(5,"B",.95f to .76f),Triple(6,"X",.81f to .76f),Triple(7,"Y",.88f to .64f),Triple(10,"LB",.10f to .16f),Triple(11,"RB",.90f to .16f),Triple(14,"LT",.10f to .32f),Triple(15,"RT",.90f to .32f),Triple(8,"Back",.42f to .90f),Triple(9,"Start",.58f to .90f))
         private fun radius()=minOf(width,height)*.058f
-        override fun onDraw(c:Canvas){super.onDraw(c);val r=radius();for((key,label,pos) in buttons){val x=width*pos.first;val y=height*pos.second;paint.color=if(held.containsValue(key))0xBB028D02.toInt()else 0x66454545;c.drawCircle(x,y,r,paint);paint.color=0xDDFFFFFF.toInt();paint.textSize=r*.72f;paint.textAlign=Paint.Align.CENTER;c.drawText(label,x,y-(paint.ascent()+paint.descent())/2,paint)}}
+        override fun onDraw(c:Canvas){
+            super.onDraw(c);val r=radius()
+            for((key,label,pos) in buttons){val x=width*pos.first;val y=height*pos.second;paint.color=if(held.containsValue(key))0xBB028D02.toInt()else 0x66454545;c.drawCircle(x,y,r,paint);paint.color=0xDDFFFFFF.toInt();paint.textSize=r*.72f;paint.textAlign=Paint.Align.CENTER;c.drawText(label,x,y-(paint.ascent()+paint.descent())/2,paint)}
+            for(i in 0..1){val (x,y)=center(i);val sr=stickRadius();paint.color=0x66454545;c.drawCircle(x,y,sr,paint);val pos=positions[i]?: (0f to 0f);paint.color=0x99C7C9C8.toInt();c.drawCircle(x+pos.first*sr,y+pos.second*sr,sr*.48f,paint)}
+        }
         private fun hit(x:Float,y:Float):Int?=buttons.firstOrNull{val dx=x-width*it.third.first;val dy=y-height*it.third.second;dx*dx+dy*dy<=radius()*radius()*1.5f}?.first
-        fun release(){held.values.toSet().forEach{input(it,false)};held.clear();invalidate()}
-        private fun update(id:Int,x:Float,y:Float){val before=held[id];val next=hit(x,y);if(before==next)return;if(before!=null){held.remove(id);if(before !in held.values)input(before,false)};if(next!=null&&ready()){if(next !in held.values)input(next,true);held[id]=next};invalidate()}
-        override fun onTouchEvent(e:MotionEvent):Boolean{when(e.actionMasked){MotionEvent.ACTION_DOWN,MotionEvent.ACTION_POINTER_DOWN->{val i=e.actionIndex;update(e.getPointerId(i),e.getX(i),e.getY(i))};MotionEvent.ACTION_MOVE->{for(i in 0 until e.pointerCount)update(e.getPointerId(i),e.getX(i),e.getY(i))};MotionEvent.ACTION_UP,MotionEvent.ACTION_POINTER_UP->{held.remove(e.getPointerId(e.actionIndex))?.let{if(it !in held.values)input(it,false)};invalidate()};MotionEvent.ACTION_CANCEL->release()};return true}
+        private fun axis(i:Int,x:Float,y:Float){
+            val k=if(i==0)16 else 20
+            fun send(v:Float,negative:Int,positive:Int){
+                val magnitude=if(abs(v)<.10f)0 else (abs(v).coerceAtMost(1f)*32767).toInt()
+                input(negative,v<0&&magnitude>0,if(v<0)magnitude else 0);input(positive,v>0&&magnitude>0,if(v>0)magnitude else 0)
+            }
+            if(ready()){send(x,k,k+2);send(y,k+1,k+3)}
+        }
+        fun release(){
+            held.values.toSet().forEach{input(it,false)}
+            if(core!=null&&booted){positions.keys.forEach{i->val k=if(i==0)16 else 20;for(j in k..k+3)input(j,false,0)}}
+            held.clear();sticks.clear();positions.clear();invalidate()
+        }
+        private fun update(id:Int,x:Float,y:Float){
+            val stick=sticks[id]
+            if(stick!=null){val (cx,cy)=center(stick);val dx=(x-cx)/stickRadius().coerceAtLeast(1f);val dy=(y-cy)/stickRadius().coerceAtLeast(1f);val length=kotlin.math.sqrt(dx*dx+dy*dy).coerceAtLeast(1f);val xx=dx/length;val yy=dy/length;positions[stick]=xx to yy;axis(stick,xx,yy);invalidate();return}
+            val before=held[id];val next=hit(x,y);if(before==next)return
+            if(before!=null){held.remove(id);if(before !in held.values)input(before,false)}
+            if(next!=null&&ready()){if(next !in held.values)input(next,true);held[id]=next};invalidate()
+        }
+        private fun down(id:Int,x:Float,y:Float){
+            for(i in 0..1){val (cx,cy)=center(i);val dx=x-cx;val dy=y-cy;if(i !in sticks.values&&dx*dx+dy*dy<=stickRadius()*stickRadius()){sticks[id]=i;update(id,x,y);return}}
+            update(id,x,y)
+        }
+        override fun onTouchEvent(e:MotionEvent):Boolean{
+            when(e.actionMasked){
+                MotionEvent.ACTION_DOWN,MotionEvent.ACTION_POINTER_DOWN->{val i=e.actionIndex;down(e.getPointerId(i),e.getX(i),e.getY(i))}
+                MotionEvent.ACTION_MOVE->{for(i in 0 until e.pointerCount)update(e.getPointerId(i),e.getX(i),e.getY(i))}
+                MotionEvent.ACTION_UP,MotionEvent.ACTION_POINTER_UP->{val id=e.getPointerId(e.actionIndex);sticks.remove(id)?.let{positions.remove(it);axis(it,0f,0f)};held.remove(id)?.let{if(it !in held.values)input(it,false)};invalidate()}
+                MotionEvent.ACTION_CANCEL->release()
+            };return true
+        }
     }
     private val mapping=mapOf(KeyEvent.KEYCODE_DPAD_LEFT to 0,KeyEvent.KEYCODE_DPAD_UP to 1,KeyEvent.KEYCODE_DPAD_RIGHT to 2,KeyEvent.KEYCODE_DPAD_DOWN to 3,KeyEvent.KEYCODE_BUTTON_A to 4,KeyEvent.KEYCODE_BUTTON_B to 5,KeyEvent.KEYCODE_BUTTON_X to 6,KeyEvent.KEYCODE_BUTTON_Y to 7,KeyEvent.KEYCODE_BUTTON_SELECT to 8,KeyEvent.KEYCODE_BUTTON_START to 9,KeyEvent.KEYCODE_BUTTON_L1 to 10,KeyEvent.KEYCODE_BUTTON_R1 to 11,KeyEvent.KEYCODE_BUTTON_L2 to 14,KeyEvent.KEYCODE_BUTTON_R2 to 15)
     private fun input(key:Int,down:Boolean,value:Int=-1){runCatching{call("key_event",arrayOf(ints,bool,ints),key,down,value)}}
@@ -112,7 +155,7 @@ class NativeDiscActivity:Activity(),SurfaceHolder.Callback{
         controls?.release();guideVisible=true
         runCatching{call("pause")}
         fun resumeGame(){guideVisible=false;runCatching{call("resume")}}
-        AlertDialog.Builder(this).setTitle("Xbox Guide").setItems(arrayOf("Resume game","Toggle touch controls","Toggle FPS display","Exit to dashboard")){_,i->when(i){0->resumeGame();1->{controls?.let{it.visibility=if(it.visibility==View.VISIBLE)View.GONE else View.VISIBLE};resumeGame()};2->{showFps=!showFps;resumeGame()};3->finish()}}.setOnCancelListener{resumeGame()}.show()
+        AlertDialog.Builder(this).setTitle("Xbox Guide • "+gameName).setItems(arrayOf("Resume game","Toggle touch controls","Toggle FPS display","Exit to dashboard")){_,i->when(i){0->resumeGame();1->{controls?.let{it.visibility=if(it.visibility==View.VISIBLE)View.GONE else View.VISIBLE;touchEnabled=it.visibility==View.VISIBLE};settings.edit().putBoolean(gameId+".touch",touchEnabled).apply();resumeGame()};2->{showFps=!showFps;settings.edit().putBoolean(gameId+".fps",showFps).apply();resumeGame()};3->finish()}}.setOnCancelListener{resumeGame()}.show()
     }
     override fun onPause(){controls?.release();if(booted&&!closing)runCatching{call("pause");call("flush_gpu_caches")};super.onPause()}
     override fun onResume(){super.onResume();if(booted&&surfaceReady&&!closing)runCatching{if(call("is_paused")==true)call("resume")}}

@@ -35,11 +35,29 @@ class CoverCatalog(context:Context){
     }
     private fun normalize(s:String):String=Normalizer.normalize(s,Normalizer.Form.NFD).replace(Regex("\\p{M}+"),"").lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"),"")
     private fun clean(s:String)=s.replace(Regex("\\s*\\((?:USA|Europe|Japan|World|Brazil|PAL|NTSC|Disc\\s*\\d+)[^)]*\\)",RegexOption.IGNORE_CASE),"").replace(Regex("\\s*\\[(?:USA|Europe|Japan|World|PAL|NTSC)[^]]*\\]",RegexOption.IGNORE_CASE),"").trim()
+    /** XEX2 execution info: bounded, big-endian header reads; no guest code executed. */
+    fun xexTitleId(file:File):String?=runCatching{
+        if(!file.extension.equals("xex",true))return@runCatching null
+        java.io.RandomAccessFile(file,"r").use{f->
+            if(f.length()<24||f.readInt()!=0x58455832)return@use null
+            f.seek(8);val headerSize=f.readInt().toLong() and 0xffffffffL
+            f.seek(20);val count=f.readInt()
+            if(count !in 1..4096||24L+count*8L>f.length()||headerSize>f.length())return@use null
+            repeat(count){
+                val key=f.readInt();val offset=f.readInt().toLong() and 0xffffffffL
+                if(key==0x00040006){
+                    if(offset<24L+count*8L||offset+24>headerSize)return@use null
+                    f.seek(offset+12);return@use String.format(Locale.ROOT,"%08X",f.readInt())
+                }
+            }
+            null
+        }
+    }.getOrNull()
     fun exact(name:String,explicitId:String=""):JSONObject?{
         val list=all()
         val id=explicitId.takeIf{it.matches(Regex("[0-9A-Fa-f]{8}"))}
             ?:Regex("(?i)(?<![0-9a-f])[0-9a-f]{8}(?![0-9a-f])").find(name)?.value
-        if(id!=null){list.firstOrNull{it.optString("id").equals(id,true)}?.let{return it}}
+        if(id!=null){return list.firstOrNull{it.optString("id").equals(id,true)}}
         val q=normalize(clean(name));if(q.length<3)return null
         return list.filter{normalize(it.optString("title"))==q}.singleOrNull()
     }
