@@ -1,44 +1,33 @@
 name: Build DashX360 Android APK
-
 on:
   push:
-    branches: [ "**" ]
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
-
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout Código
-        uses: actions/checkout@v4
-
-      - name: Configurar JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - name: Retrieve original DashX360 source (pinned revision)
+        run: |
+          git init "$RUNNER_TEMP/dashx360-upstream"
+          git -C "$RUNNER_TEMP/dashx360-upstream" fetch --depth=1 https://github.com/ZivvoZ/dashx360.git 7d92705cf2131e6159120cfa5ae10736ddfabf68
+          git -C "$RUNNER_TEMP/dashx360-upstream" checkout --detach FETCH_HEAD
+          python3 tools/import_upstream.py "$RUNNER_TEMP/dashx360-upstream" app/src/main/assets/upstream/metro.json
+      - uses: actions/setup-java@v4
         with:
           java-version: '17'
-          distribution: 'temurin'
-
-      - name: Configurar Gradle
-        uses: gradle/actions/setup-gradle@v3
-
-      - name: Aceitar Licenças do Android SDK
-        run: |
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
-
-      - name: Compilar APK (assembleDebug)
-        run: |
-          if [ ! -f "gradlew" ]; then
-            echo "Gerando Gradle Wrapper..."
-            gradle wrapper --gradle-version 8.7
-          fi
-          chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace
-
-      - name: Publicar APK nos Artefatos
-        uses: actions/upload-artifact@v4
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
         with:
-          name: DashX360-debug-apk
+          gradle-version: '8.7'
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DashX360-upstream-port-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error

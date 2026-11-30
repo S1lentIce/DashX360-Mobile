@@ -1,57 +1,56 @@
-# DashX360 - Android APK Port (Xbox 360 Blades Dashboard)
+# DashX360 Mobile — upstream port work in progress
 
-Port autêntico do projeto [DashX360 (ZivvoZ/dashx360)](https://github.com/ZivvoZ/dashx360) para **Android (APK)**, trazendo de volta a experiência clássica da dashboard **Xbox 360 Blades** como um launcher completo para celulares, tablets, Android TV e consoles portáteis (Retroid Pocket, Ayn Odin, Logitech G Cloud, Anbernic).
+This branch replaces the default launcher entry point with an Android scene adapter
+for the **original DashX360 Metro XAML**, not a hand-designed Blades clone.
 
----
+Original project: https://github.com/ZivvoZ/dashx360
+Original creator: ZivvoZ / DashX360. Xbox 360 dashboard interface: Microsoft / Xbox.
+This is unofficial, not affiliated with Microsoft, and provides no official Xbox LIVE access.
 
-## 🎮 Funcionalidades Principais
+## Provenance
 
-* **Interface 100% Autêntica das Blades (2005 - 2008):**
-  * Abas chanfradas e curvadas com cores originais:
-    * 🟡 **Marketplace** (Amarelo / Laranja queimado)
-    * 🟠 **Xbox Live** (Laranja vibrante)
-    * 🟢 **Games** (Verde clássico Xbox neon)
-    * 🔵 **Media** (Azul elétrico / Ciano)
-    * 🟣 **System** (Cinza e Roxo escuro)
-* **Background 3D Animado (Ribbons):**
-  * Fitas de luz verdes translúcidas que fluem dinamicamente na tela a 60 FPS com renderização acelerada por hardware.
-* **Efeitos Sonoros Originais Integrados:**
-  * `blade_slide.wav` (som metálico ao trocar de aba)
-  * `nav_click.wav` (som suave ao navegar pelos itens)
-  * `select_chime.wav` (som ao abrir um jogo com o botão A)
-  * `back_whoosh.wav` (som ao retornar com o botão B)
-  * `guide_open.wav` e `guide_close.wav` (abertura e fechamento do Xbox Guide)
-  * `achievement_unlocked.wav` (notificação clássica de conquista)
-* **Xbox Guide Overlay (Menu Rápido):**
-  * Ao pressionar o botão central Xbox (ou tecla Y), abre o menu translúcido fosco do Xbox Guide com perfil, amigos, multimídia e configurações.
-* **Launcher Real de Jogos e Apps:**
-  * Escaneia e lista automaticamente seus jogos e emuladores do Android (RetroArch, PPSSPP, AetherSX2, NetherSX2, Dolphin, Citra, Yuzu, jogos nativos).
-* **Suporte Completo a Controles de Jogo (Gamepad):**
-  * `LB` / `RB`: Alternar entre as Blades.
-  * `D-Pad` e `Analógico Esquerdo`: Navegar pelas opções.
-  * `(A)`: Selecionar e iniciar o jogo.
-  * `(B)`: Voltar.
-  * `(X)`: Detalhes do aplicativo.
-  * `(Y)` ou `Botão Xbox/Home`: Abrir o Xbox Guide.
-* **Pronto para Android TV & Portáteis:**
-  * Inclui suporte a `android.intent.category.HOME` e `android.intent.category.LEANBACK_LAUNCHER`.
+The importer reads the eight original views, the original header positions in
+MainWindow.xaml, and the MetroTheme.xaml background gradient from upstream
+revision 7d92705cf2131e6159120cfa5ae10736ddfabf68. It extracts tile geometry,
+labels, commands and artwork references; Android renders this data at the
+original 1280x720 logical resolution. The renderer is a compatibility subset,
+not WPF or a complete source-code port. It does not claim pixel parity.
 
----
+The upstream graphics and sounds may include third-party copyrighted material.
+They are not bundled by the new importer. To preview the original artwork,
+import your own legitimately obtained upstream source ZIP in the app.
+Existing prototype resources are retained in the old activity for comparison.
 
-## 🛠️ Como Compilar o APK
+## Build and use
 
-### Opção 1: Compilação Automática no GitHub (Recomendado - 1 Clique)
-1. Suba este repositório para o seu GitHub.
-2. A action já configurada em `.github/workflows/build_apk.yml` iniciará automaticamente a compilação do APK.
-3. Ao término, vá na aba **Actions** > selecione a execução e baixe o arquivo `DashX360-debug-apk.zip` contendo o `.apk` pronto para instalar!
+GitHub Actions fetches the exact upstream commit and generates the scene before
+building the debug APK. Download the DashX360-upstream-port-debug artifact from
+a successful run. For local builds, checkout the pinned upstream source separately:
 
-### Opção 2: Compilar com o Android Studio
-1. Abra o **Android Studio**.
-2. Clique em **File > Open** e selecione a pasta deste projeto (`dashx360-android`).
-3. Aguarde a sincronização do Gradle e clique em **Build > Build Bundle(s) / APK(s) > Build APK(s)**.
-4. O APK gerado estará em `app/build/outputs/apk/debug/app-debug.apk`.
+    python3 tools/import_upstream.py /path/to/dashx360 app/src/main/assets/upstream/metro.json
+    gradle assembleDebug
 
-### Opção 3: Compilar via Linha de Comando (Gradle)
-```bash
-./gradlew assembleDebug
-```
+The default activity now opens Metro. Touch the header or use LB/RB to change tabs.
+D-pad and A navigate/select, B returns home, Y opens a temporary native menu.
+Choose Import ZIP on first launch to import graphics into private app storage.
+
+## Implemented in this stage
+
+- Source-driven Metro tab geometry, header, tile labels and commands.
+- Original artwork references and local ZIP importer with size/path validation.
+- Native app/game launching, recent apps, local pins, local profile and search.
+- Android controller and touchscreen navigation.
+- Old Blades prototype remains available from the temporary menu.
+
+## Not yet ported
+
+- WPF MainWindow and control templates, animations, gradients and binding system
+  beyond the supported subset, vector paths and complete typography.
+- Original Blades renderer, Guide windows, boot video, audio and themes.
+- C# domain models/services, Steam integrations, friends/party and achievements.
+- Original overlays, background layers and all dashboard command implementations.
+  Unsupported actions display a clear message rather than fake online data.
+- Global guide overlay over other Android apps.
+
+This is a source-backed first stage, **not a completed authentic port**.
+Visual comparison on a real Android device and successful CI are required.

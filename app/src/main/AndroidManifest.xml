@@ -17,7 +17,7 @@
         android:theme="@style/Theme.DashX360">
 
         <activity
-            android:name=".MainActivity"
+            android:name=".UpstreamActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|navigation"
             android:screenOrientation="sensorLandscape"
             android:launchMode="singleTask"
@@ -36,5 +36,6 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".MainActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
     </application>
 </manifest>
