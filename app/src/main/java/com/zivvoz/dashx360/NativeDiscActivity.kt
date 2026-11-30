@@ -35,10 +35,36 @@ class NativeDiscActivity:Activity(),SurfaceHolder.Callback{
     private var gameName="Xbox 360 game"
     private var touchEnabled=true
     private val settings by lazy{getSharedPreferences("emu_settings",0)}
-    private val ticker=object:Runnable{override fun run(){if(closing)return;val v=fpsView;v?.visibility=if(showFps)View.VISIBLE else View.GONE;if(showFps&&ready()){val fps=runCatching{(call("average_fps") as Number).toDouble()}.getOrDefault(0.0);v?.text=String.format(java.util.Locale.US,"%.1f FPS",fps)};handler.postDelayed(this,1000)}}
+    private var performance:SessionPerformance?=null
+    private var samplesSinceSave=0
+    private var lastThermal=-1
+    private val ticker=object:Runnable{
+        override fun run(){
+            if(closing)return
+            val v=fpsView;v?.visibility=if(showFps)View.VISIBLE else View.GONE
+            if(ready()){
+                val fps=runCatching{(call("instant_fps") as Number).toDouble()}.getOrDefault(0.0)
+                val ms=runCatching{(call("last_frame_time_ms") as Number).toDouble()}.getOrDefault(0.0)
+                val thermal=if(Build.VERSION.SDK_INT>=29)runCatching{getSystemService(android.os.PowerManager::class.java).currentThermalStatus}.getOrDefault(-1)else -1
+                performance?.sample(fps,ms,thermal)
+                if(++samplesSinceSave>=15){samplesSinceSave=0;performance?.save()}
+                if(thermal>=3&&thermal!=lastThermal)Toast.makeText(this@NativeDiscActivity,"Thermal throttling risk. Consider a lower graphics preset.",Toast.LENGTH_LONG).show()
+                lastThermal=thermal
+                if(showFps)v?.text=String.format(java.util.Locale.US,"%.1f FPS | %.1f ms",fps,ms)
+            }
+            handler.postDelayed(this,1000)
+        }
+    }
     private val ints=Int::class.javaPrimitiveType!!
     private val bool=Boolean::class.javaPrimitiveType!!
-    private fun call(name:String,types:Array<Class<*>> = emptyArray(),vararg args:Any?):Any?=type!!.getMethod(name,*types).invoke(core,*args)
+    private val methods=mutableMapOf<String,java.lang.reflect.Method>()
+    private fun call(name:String,types:Array<Class<*>> = emptyArray(),vararg args:Any?):Any?{
+        // All host methods use one fixed signature per name.
+        val method=methods.getOrPut(name){type!!.getMethod(name,*types)}
+        return method.invoke(core,*args)
+    }
+    private val inputValues=mutableMapOf<Int,Pair<Boolean,Int>>()
+    private val inputMethod by lazy{type!!.getMethod("key_event",ints,bool,ints)}
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -50,6 +76,7 @@ class NativeDiscActivity:Activity(),SurfaceHolder.Callback{
             val folder=File(getExternalFilesDir(null)?:filesDir,"virtual-discs").canonicalFile
             require(path.parentFile==folder&&path.isFile)
             gameId=path.name;gameName=intent.getStringExtra("name")?:gameName
+            performance=SessionPerformance(this,gameId)
             touchEnabled=settings.getBoolean(gameId+".touch",true);showFps=settings.getBoolean(gameId+".fps",false);controlOpacity=settings.getInt(gameId+".opacity",65).coerceIn(25,100)
             // Avoid the upstream Application's eager native initialization in the dashboard process.
             val app=Class.forName("xendroid.compose.Application")
@@ -153,7 +180,15 @@ class NativeDiscActivity:Activity(),SurfaceHolder.Callback{
         }
     }
     private val mapping=mapOf(KeyEvent.KEYCODE_DPAD_LEFT to 0,KeyEvent.KEYCODE_DPAD_UP to 1,KeyEvent.KEYCODE_DPAD_RIGHT to 2,KeyEvent.KEYCODE_DPAD_DOWN to 3,KeyEvent.KEYCODE_BUTTON_A to 4,KeyEvent.KEYCODE_BUTTON_B to 5,KeyEvent.KEYCODE_BUTTON_X to 6,KeyEvent.KEYCODE_BUTTON_Y to 7,KeyEvent.KEYCODE_BUTTON_SELECT to 8,KeyEvent.KEYCODE_BUTTON_START to 9,KeyEvent.KEYCODE_BUTTON_L1 to 10,KeyEvent.KEYCODE_BUTTON_R1 to 11,KeyEvent.KEYCODE_BUTTON_L2 to 14,KeyEvent.KEYCODE_BUTTON_R2 to 15)
-    private fun input(key:Int,down:Boolean,value:Int=-1){runCatching{call("key_event",arrayOf(ints,bool,ints),key,down,value)}}
+    private fun input(key:Int,down:Boolean,value:Int=-1){
+        val next=down to value
+        if(inputValues[key]==next)return
+        runCatching{inputMethod.invoke(core,key,down,value);inputValues[key]=next}
+    }
+    private fun releaseInputs(){
+        inputValues.toMap().forEach{(key,state)->if(state.first)input(key,false,if(state.second>=0)0 else -1)}
+        inputValues.clear()
+    }
     override fun dispatchKeyEvent(e:KeyEvent):Boolean{
         if(guideVisible){if(e.action==KeyEvent.ACTION_DOWN)guidePanel?.key(e.keyCode);return true}
         if(e.keyCode==KeyEvent.KEYCODE_BUTTON_MODE&&e.action==KeyEvent.ACTION_DOWN){onBackPressed();return true}
@@ -188,10 +223,10 @@ class NativeDiscActivity:Activity(),SurfaceHolder.Callback{
     override fun onBackPressed(){
         if(!booted){finish();return}
         if(guideVisible){closeGuide();return}
-        controls?.release();guideVisible=true
+        controls?.release();releaseInputs();guideVisible=true
         runCatching{call("pause")};openGuide()
     }
-    override fun onPause(){controls?.release();if(booted&&!closing)runCatching{call("pause");call("flush_gpu_caches")};super.onPause()}
+    override fun onPause(){performance?.save();controls?.release();releaseInputs();if(booted&&!closing)runCatching{call("pause");call("flush_gpu_caches")};super.onPause()}
     override fun onResume(){super.onResume();if(booted&&surfaceReady&&!closing&&!guideVisible)runCatching{if(call("is_paused")==true)call("resume")}}
-    override fun onDestroy(){closing=true;handler.removeCallbacksAndMessages(null);controls?.release();super.onDestroy();android.os.Process.killProcess(android.os.Process.myPid())}
+    override fun onDestroy(){closing=true;performance?.save();handler.removeCallbacksAndMessages(null);controls?.release();releaseInputs();super.onDestroy();android.os.Process.killProcess(android.os.Process.myPid())}
 }

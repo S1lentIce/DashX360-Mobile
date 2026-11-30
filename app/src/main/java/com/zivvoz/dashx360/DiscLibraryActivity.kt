@@ -136,14 +136,22 @@ class DiscLibraryActivity:Activity(){
     }
     private fun gameSettings(id:String,name:String){
         val config=getSharedPreferences("emu_settings",0)
-        choose(name+" • Settings",listOf("settings" to "Graphics and performance","gamepad" to ("Touch controls: "+if(config.getBoolean(id+".touch",true))"On" else "Off"),"speed" to ("FPS overlay: "+if(config.getBoolean(id+".fps",false))"On" else "Off"),"settings" to ("Control opacity: "+config.getInt(id+".opacity",65)+"%"),"back" to "Return to library")){i->
+        choose(name+" • Settings",listOf("settings" to "Graphics and performance","gamepad" to ("Touch controls: "+if(config.getBoolean(id+".touch",true))"On" else "Off"),"speed" to ("FPS overlay: "+if(config.getBoolean(id+".fps",false))"On" else "Off"),"settings" to ("Control opacity: "+config.getInt(id+".opacity",65)+"%"),"speed" to "Last performance report","back" to "Return to library")){i->
             when(i){
                 0->graphicsSettings(id,name)
                 1->{config.edit().putBoolean(id+".touch",!config.getBoolean(id+".touch",true)).apply();gameSettings(id,name)}
                 2->{config.edit().putBoolean(id+".fps",!config.getBoolean(id+".fps",false)).apply();gameSettings(id,name)}
                 3->{val opacity=config.getInt(id+".opacity",65);config.edit().putInt(id+".opacity",if(opacity>=100)25 else minOf(100,opacity+25)).apply();gameSettings(id,name)}
+                4->performanceReport(id,name)
             }
         }
+    }
+    private fun performanceReport(id:String,name:String){
+        val report=SessionPerformance.read(this,id)
+        fun format(key:String)=if(report==null||report.isNull(key))"Unavailable" else String.format(java.util.Locale.US,"%.1f",report.optDouble(key))
+        val rows=if(report==null)listOf("info" to "Play a game to collect performance samples.","back" to "Back")
+        else listOf("speed" to ("Mean sampled FPS: "+format("averageSampleFps")),"speed" to ("Lowest sampled FPS: "+format("lowestSampleFps")),"speed" to ("Mean sampled frame time: "+format("averageSampleFrameMs")+" ms"),"info" to ("Thermal status (Android): "+report.optInt("thermalStatus",-1)),"info" to ("Samples: "+report.optInt("samples")),"back" to "Back")
+        choose(name+" • Performance",rows){gameSettings(id,name)}
     }
     private fun graphicsSettings(id:String,name:String){
         val graphics=GameGraphics(getSharedPreferences("emu_settings",0),id)
@@ -156,19 +164,33 @@ class DiscLibraryActivity:Activity(){
             "speed" to "Async shader skip: "+on(graphics.async),
             "settings" to "Guest refresh cap: "+on(graphics.vsync),
             "settings" to "Shader cache: "+on(graphics.shaders),
+            "settings" to "Advanced performance",
             "back" to "Back (applies on next launch)"
         )
         choose(name+" • Graphics",choices){i->
             when(i){
-                0->choose("Graphics preset",listOf("settings" to "Default / inherit core settings","speed" to "Performance • 1x / 30 FPS","image" to "Quality • 2x / 60 FPS","gamepad" to "Compatibility • no async skipping")){j->graphics.preset(listOf("Default","Performance","Quality","Compatibility")[j]);graphicsSettings(id,name)}
+                0->choose("Graphics preset",listOf("settings" to "Default / inherit core settings","speed" to "Performance • 1x / 30 FPS","image" to "Quality • 1x / 60 FPS","gamepad" to "Compatibility • no async skipping")){j->graphics.preset(listOf("Default","Performance","Quality","Compatibility")[j]);graphicsSettings(id,name)}
                 1->{graphics.cycleScale();graphicsSettings(id,name)}
                 2->{graphics.cycleFps();graphicsSettings(id,name)}
                 3->{graphics.cycleDisplay();graphicsSettings(id,name)}
                 4->{graphics.toggle("async");graphicsSettings(id,name)}
                 5->{graphics.toggle("vsync");graphicsSettings(id,name)}
                 6->{graphics.toggle("shaders");graphicsSettings(id,name)}
-                7->gameSettings(id,name)
+                7->advancedGraphics(id,name)
+                8->gameSettings(id,name)
             }
+        }
+    }
+    private fun advancedGraphics(id:String,name:String){
+        val graphics=GameGraphics(getSharedPreferences("emu_settings",0),id)
+        choose(name+" • Advanced",listOf(
+            "settings" to ("Shader pipeline threads: "+graphics.threads),
+            "settings" to ("Audio queued frames: "+graphics.audioFrames),
+            "speed" to ("Vulkan draw split: "+graphics.splitDraws),
+            "info" to "1x required with UMA readback (mobile default)",
+            "back" to "Back"
+        )){i->
+            when(i){0->{graphics.cycleThreads();advancedGraphics(id,name)};1->{graphics.cycleAudio();advancedGraphics(id,name)};2->{graphics.cycleSplit();advancedGraphics(id,name)};3->advancedGraphics(id,name);4->graphicsSettings(id,name)}
         }
     }
     private fun importCover(uri:Uri,id:String){

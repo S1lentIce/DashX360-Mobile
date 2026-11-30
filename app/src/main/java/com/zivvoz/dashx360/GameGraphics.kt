@@ -14,6 +14,12 @@ class GameGraphics(private val prefs:SharedPreferences,private val id:String){
     val async get()=prefs.getBoolean(id+".async",true)
     val vsync get()=prefs.getBoolean(id+".vsync",true)
     val shaders get()=prefs.getBoolean(id+".shaders",true)
+    val threads get()=value("pipelineThreads",listOf(1,2,3,4,5),4)
+    val audioFrames get()=value("audioFrames",listOf(8,16,24,32),8)
+    val splitDraws get()=value("splitDraws",listOf(0,650,1300,2000),1300)
+    fun cycleThreads(){prefs.edit().putInt(id+".pipelineThreads",cycle(threads,listOf(1,2,3,4,5))).putString(id+".preset","Custom").apply()}
+    fun cycleAudio(){prefs.edit().putInt(id+".audioFrames",cycle(audioFrames,listOf(8,16,24,32))).putString(id+".preset","Custom").apply()}
+    fun cycleSplit(){prefs.edit().putInt(id+".splitDraws",cycle(splitDraws,listOf(0,650,1300,2000))).putString(id+".preset","Custom").apply()}
     val profile get()=prefs.getString(id+".preset","Default")?:"Default"
     private fun cycle(current:Int,valid:List<Int>)=valid[(valid.indexOf(current)+1).coerceAtLeast(0)%valid.size]
     fun cycleScale(){prefs.edit().putInt(id+".scale",cycle(scale,listOf(1,2,3))).putString(id+".preset","Custom").apply()}
@@ -22,9 +28,10 @@ class GameGraphics(private val prefs:SharedPreferences,private val id:String){
     fun toggle(key:String){val old=when(key){"async"->async;"vsync"->vsync;"shaders"->shaders;else->return};prefs.edit().putBoolean(id+"."+key,!old).putString(id+".preset","Custom").apply()}
     fun preset(name:String){
         val e=prefs.edit()
+        listOf("pipelineThreads","audioFrames","splitDraws").forEach{e.remove(id+"."+it)}
         when(name){
             "Performance"->{e.putInt(id+".scale",1).putInt(id+".limit",30).putInt(id+".display",8).putBoolean(id+".async",true).putBoolean(id+".vsync",true).putBoolean(id+".shaders",true)}
-            "Quality"->{e.putInt(id+".scale",2).putInt(id+".limit",60).putInt(id+".display",8).putBoolean(id+".async",true).putBoolean(id+".vsync",true).putBoolean(id+".shaders",true)}
+            "Quality"->{e.putInt(id+".scale",1).putInt(id+".limit",60).putInt(id+".display",8).putBoolean(id+".async",true).putBoolean(id+".vsync",true).putBoolean(id+".shaders",true)}
             "Compatibility"->{e.putInt(id+".scale",1).putInt(id+".limit",30).putInt(id+".display",8).putBoolean(id+".async",false).putBoolean(id+".vsync",true).putBoolean(id+".shaders",true)}
             else->{listOf("scale","limit","display","async","vsync","shaders","preset").forEach{e.remove(id+"."+it)};e.apply();return}
         };e.putString(id+".preset",name).apply()
@@ -41,6 +48,15 @@ class GameGraphics(private val prefs:SharedPreferences,private val id:String){
         if(prefs.contains(id+".async"))add("Vulkan","vulkan_async_skip_draws",async)
         if(prefs.contains(id+".vsync"))add("GPU","guest_display_refresh_cap",vsync)
         if(prefs.contains(id+".shaders"))add("GPU","store_shaders",shaders)
+        if(prefs.contains(id+".pipelineThreads"))add("Vulkan","vulkan_pipeline_creation_threads",threads)
+        if(prefs.contains(id+".audioFrames"))add("APU","apu_max_queued_frames",audioFrames)
+        if(prefs.contains(id+".splitDraws"))add("GPU","vulkan_mid_frame_submission_draws",splitDraws)
+        // UMA readback requires unscaled rendering on the pinned mobile core.
+        // Never silently select a different readback mode for a title.
+        if(prefs.contains(id+".scale")&&scale>1){
+            val line=base.readLines().firstOrNull{it.trim().startsWith("readback_resolve =")}
+            if(line?.substringAfter("=")?.trim()?.startsWith("\"uma\"")==true)throw IllegalArgumentException("UMA readback requires 1x rendering. Choose 1x for this mobile configuration.")
+        }
         val seen=mutableSetOf<String>()
         var section=""
         val result=base.readLines().map{line->
