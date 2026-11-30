@@ -83,19 +83,11 @@ class UpstreamActivity : Activity() {
     }
     private fun emulator(){startActivity(Intent(this,DiscLibraryActivity::class.java))}
     private val awards by lazy{LocalAchievements(this)}
-    private fun achievements(){
-        awards.refreshLegacy()
-        val rows=awards.awards.map{a->
-            val whenUnlocked=awards.time(a.id)
-            val status=if(whenUnlocked>0)java.text.DateFormat.getDateInstance().format(java.util.Date(whenUnlocked)) else "Locked"
-            a.title+" — "+a.points+" G\n"+a.description+" • "+status
-        }
-        AlertDialog.Builder(this).setTitle("Local achievements • "+awards.score()+" G").setItems(rows.toTypedArray(),null).setNegativeButton("Back",null).show()
-    }
+    private fun achievements(){awards.refreshLegacy();startActivity(Intent(this,PlayerCenterActivity::class.java).putExtra("page","achievements"))}
     private fun announceUnlocked(items:List<LocalAchievements.Award>){
         if(items.isEmpty())return
         val msg=items.joinToString(" • "){it.title+" "+it.points+" G"}
-        Toast.makeText(this,"Achievement unlocked: "+msg,Toast.LENGTH_LONG).show()
+        items.lastOrNull()?.let{AchievementNotice.show(this,it.title,it.points)}
     }
     private fun themeMenu(){
         val names=arrayOf("Original Metro","Dark","Midnight","Xbox green")
@@ -211,7 +203,7 @@ class UpstreamActivity : Activity() {
         if(Build.VERSION.SDK_INT>=30){window.setDecorFitsSystemWindows(false);window.insetsController?.apply{hide(WindowInsets.Type.systemBars());systemBarsBehavior=WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE}}
         else window.decorView.systemUiVisibility = 5894
     }
-    override fun onResume(){super.onResume();runCatching{immersive()};installedCache=null;if(::scene.isInitialized){awards.refreshLegacy();scene.invalidate();scene.requestFocus();runCatching{updater.resumeInstaller()};scene.postDelayed({if(!isFinishing&&!isDestroyed&&!recoveryMode)runCatching{updater.check(false)}},6000)}}
+    override fun onResume(){super.onResume();runCatching{immersive()};installedCache=null;if(::scene.isInitialized){awards.refreshLegacy();scene.clearArtwork();scene.requestFocus();runCatching{updater.resumeInstaller()};scene.postDelayed({if(!isFinishing&&!isDestroyed&&!recoveryMode)runCatching{updater.check(false)}},6000)}}
     override fun onWindowFocusChanged(hasFocus:Boolean){super.onWindowFocusChanged(hasFocus);if(hasFocus)runCatching{immersive()}}
     private fun chooseZip(){
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{
@@ -350,17 +342,7 @@ class UpstreamActivity : Activity() {
                 .setNegativeButton("Back",null).show()
         }.setNegativeButton("Cancel",null).show()
     }
-    private fun profile(){
-        val panel=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(22,8,22,8)}
-        val keys=listOf("gamertag","name","motto","location","description")
-        val labels=listOf("Gamertag","Name","Motto","Location","Bio")
-        val fields=keys.mapIndexed{i,key->EditText(this).apply{hint=labels[i];setSingleLine(i!=4);setText(prefs.getString(key,if(i==0)"Player One" else ""));panel.addView(this)}}
-        AlertDialog.Builder(this).setTitle("Edit local profile").setView(panel).setPositiveButton("Save"){_,_->
-            val editor=prefs.edit();keys.forEachIndexed{i,key->editor.putString(key,fields[i].text.toString().trim().take(if(i==4)240 else 48))}
-            editor.apply();scene.invalidate()
-        }.setNeutralButton("Gamer picture"){_,_->startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="image/*";addCategory(Intent.CATEGORY_OPENABLE)},362)}
-            .setNegativeButton("Back",null).show()
-    }
+    private fun profile(){startActivity(Intent(this,PlayerCenterActivity::class.java).putExtra("page","profile"))}
     private fun gamerScore():Int = awards.score()
     private fun friends(){
         val contacts=readList("localFriends")
