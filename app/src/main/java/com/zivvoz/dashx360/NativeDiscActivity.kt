@@ -24,6 +24,9 @@ class NativeDiscActivity:Activity(),SurfaceHolder.Callback{
     private var surfaceReady=false
     private var closing=false
     private var guideVisible=false
+    private var gameRoot:FrameLayout?=null
+    private var guidePanel:MetroOverlay?=null
+    private var controlOpacity=65
     private var controls:TouchPad?=null
     private val handler=android.os.Handler(android.os.Looper.getMainLooper())
     private var fpsView:TextView?=null
@@ -47,7 +50,7 @@ class NativeDiscActivity:Activity(),SurfaceHolder.Callback{
             val folder=File(getExternalFilesDir(null)?:filesDir,"virtual-discs").canonicalFile
             require(path.parentFile==folder&&path.isFile)
             gameId=path.name;gameName=intent.getStringExtra("name")?:gameName
-            touchEnabled=settings.getBoolean(gameId+".touch",true);showFps=settings.getBoolean(gameId+".fps",false)
+            touchEnabled=settings.getBoolean(gameId+".touch",true);showFps=settings.getBoolean(gameId+".fps",false);controlOpacity=settings.getInt(gameId+".opacity",65).coerceIn(25,100)
             // Avoid the upstream Application's eager native initialization in the dashboard process.
             val app=Class.forName("xendroid.compose.Application")
             app.getField("ctx").set(null,applicationContext)
@@ -70,11 +73,14 @@ class NativeDiscActivity:Activity(),SurfaceHolder.Callback{
             call("setup_launch_args",arrayOf(Array<String>::class.java),arrayOf("--storage_root="+storage.absolutePath,"--config="+config.absolutePath,"--log_file="+File(storage,"xe.log").absolutePath))
             call("setup_uri_info_list_file",arrayOf(String::class.java),uriList.absolutePath)
             val view=SurfaceView(this).apply{isFocusableInTouchMode=true;holder.addCallback(this@NativeDiscActivity)}
-            val root=FrameLayout(this)
+            val root=FrameLayout(this);gameRoot=root
             root.addView(view,FrameLayout.LayoutParams(-1,-1))
             controls=TouchPad().apply{visibility=if(!touchEnabled||hasController())View.GONE else View.VISIBLE}
             root.addView(controls,FrameLayout.LayoutParams(-1,-1))
-            val guide=TextView(this).apply{text="☰";textSize=24f;setTextColor(Color.WHITE);setBackgroundColor(0x66333333);gravity=Gravity.CENTER;setOnClickListener{onBackPressed()}}
+            val guide=object:View(this){
+                private val p=Paint(Paint.ANTI_ALIAS_FLAG)
+                override fun onDraw(c:Canvas){p.color=0x88333333.toInt();c.drawRoundRect(0f,0f,width.toFloat(),height.toFloat(),dp(6).toFloat(),dp(6).toFloat(),p);val size=minOf(width,height)*.6f;MetroIcons.draw(c,p,"menu",(width-size)/2,(height-size)/2,size,Color.WHITE)}
+            }.apply{contentDescription="Xbox Guide";isClickable=true;setOnClickListener{onBackPressed()}}
             root.addView(guide,FrameLayout.LayoutParams(dp(48),dp(40),Gravity.TOP or Gravity.CENTER_HORIZONTAL))
             fpsView=TextView(this).apply{setTextColor(Color.WHITE);setBackgroundColor(0x88000000.toInt());textSize=14f;visibility=View.GONE}
             root.addView(fpsView,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.RIGHT))
@@ -95,11 +101,19 @@ class NativeDiscActivity:Activity(),SurfaceHolder.Callback{
         private val positions=mutableMapOf<Int,Pair<Float,Float>>()
         private fun center(i:Int)=width*(if(i==0).35f else .65f) to height*.72f
         private fun stickRadius()=minOf(width,height)*.125f
-        private val buttons=listOf(Triple(0,"◀",.08f to .76f),Triple(1,"▲",.15f to .64f),Triple(2,"▶",.22f to .76f),Triple(3,"▼",.15f to .88f),Triple(4,"A",.88f to .88f),Triple(5,"B",.95f to .76f),Triple(6,"X",.81f to .76f),Triple(7,"Y",.88f to .64f),Triple(10,"LB",.10f to .16f),Triple(11,"RB",.90f to .16f),Triple(14,"LT",.10f to .32f),Triple(15,"RT",.90f to .32f),Triple(8,"Back",.42f to .90f),Triple(9,"Start",.58f to .90f))
+        private val buttons=listOf(Triple(0,"left",.08f to .76f),Triple(1,"up",.15f to .64f),Triple(2,"right",.22f to .76f),Triple(3,"down",.15f to .88f),Triple(4,"A",.88f to .88f),Triple(5,"B",.95f to .76f),Triple(6,"X",.81f to .76f),Triple(7,"Y",.88f to .64f),Triple(10,"LB",.10f to .16f),Triple(11,"RB",.90f to .16f),Triple(14,"LT",.10f to .32f),Triple(15,"RT",.90f to .32f),Triple(8,"Back",.42f to .90f),Triple(9,"Start",.58f to .90f))
         private fun radius()=minOf(width,height)*.058f
         override fun onDraw(c:Canvas){
             super.onDraw(c);val r=radius()
-            for((key,label,pos) in buttons){val x=width*pos.first;val y=height*pos.second;paint.color=if(held.containsValue(key))0xBB028D02.toInt()else 0x66454545;c.drawCircle(x,y,r,paint);paint.color=0xDDFFFFFF.toInt();paint.textSize=r*.72f;paint.textAlign=Paint.Align.CENTER;c.drawText(label,x,y-(paint.ascent()+paint.descent())/2,paint)}
+            for((key,label,pos) in buttons){
+                val x=width*pos.first;val y=height*pos.second
+                val base=if(held.containsValue(key))0xFF028D02.toInt()else 0xFF25292B.toInt()
+                paint.color=(base and 0x00ffffff) or ((controlOpacity*255/100) shl 24);paint.style=Paint.Style.FILL;c.drawCircle(x,y,r,paint)
+                paint.color=0x99E7ECEC.toInt();paint.style=Paint.Style.STROKE;paint.strokeWidth=dp(1).toFloat();c.drawCircle(x,y,r,paint);paint.style=Paint.Style.FILL
+                val color=when(key){4->0xFF9BD75B.toInt();5->0xFFFF7777.toInt();6->0xFF78B7FF.toInt();7->0xFFFFD55E.toInt();else->Color.WHITE}
+                if(key in 0..3)MetroIcons.draw(c,paint,label,x-r*.52f,y-r*.52f,r*1.04f,color)
+                else{paint.color=color;paint.textSize=r*.72f;paint.textAlign=Paint.Align.CENTER;c.drawText(label,x,y-(paint.ascent()+paint.descent())/2,paint)}
+            }
             for(i in 0..1){val (x,y)=center(i);val sr=stickRadius();paint.color=0x66454545;c.drawCircle(x,y,sr,paint);val pos=positions[i]?: (0f to 0f);paint.color=0x99C7C9C8.toInt();c.drawCircle(x+pos.first*sr,y+pos.second*sr,sr*.48f,paint)}
         }
         private fun hit(x:Float,y:Float):Int?=buttons.firstOrNull{val dx=x-width*it.third.first;val dy=y-height*it.third.second;dx*dx+dy*dy<=radius()*radius()*1.5f}?.first
@@ -139,6 +153,7 @@ class NativeDiscActivity:Activity(),SurfaceHolder.Callback{
     private val mapping=mapOf(KeyEvent.KEYCODE_DPAD_LEFT to 0,KeyEvent.KEYCODE_DPAD_UP to 1,KeyEvent.KEYCODE_DPAD_RIGHT to 2,KeyEvent.KEYCODE_DPAD_DOWN to 3,KeyEvent.KEYCODE_BUTTON_A to 4,KeyEvent.KEYCODE_BUTTON_B to 5,KeyEvent.KEYCODE_BUTTON_X to 6,KeyEvent.KEYCODE_BUTTON_Y to 7,KeyEvent.KEYCODE_BUTTON_SELECT to 8,KeyEvent.KEYCODE_BUTTON_START to 9,KeyEvent.KEYCODE_BUTTON_L1 to 10,KeyEvent.KEYCODE_BUTTON_R1 to 11,KeyEvent.KEYCODE_BUTTON_L2 to 14,KeyEvent.KEYCODE_BUTTON_R2 to 15)
     private fun input(key:Int,down:Boolean,value:Int=-1){runCatching{call("key_event",arrayOf(ints,bool,ints),key,down,value)}}
     override fun dispatchKeyEvent(e:KeyEvent):Boolean{
+        if(guideVisible){if(e.action==KeyEvent.ACTION_DOWN)guidePanel?.key(e.keyCode);return true}
         if(e.keyCode==KeyEvent.KEYCODE_BUTTON_MODE&&e.action==KeyEvent.ACTION_DOWN){onBackPressed();return true}
         val k=mapping[e.keyCode]?:return super.dispatchKeyEvent(e);if(ready()&&e.repeatCount==0)input(k,e.action==KeyEvent.ACTION_DOWN);return true
     }
@@ -149,15 +164,32 @@ class NativeDiscActivity:Activity(),SurfaceHolder.Callback{
             axes.forEachIndexed{i,v->val magnitude=if(abs(v)<.12f)0 else (abs(v).coerceAtMost(1f)*32767).toInt();val k=listOf(16,17,20,21)[i];input(k,v<0&&magnitude>0,if(v<0)magnitude else 0);input(k+2,v>0&&magnitude>0,if(v>0)magnitude else 0)}
         };return true
     }
+    private fun closeGuide(){
+        guidePanel?.let{gameRoot?.removeView(it)};guidePanel=null;guideVisible=false
+        if(surfaceReady&&!closing)runCatching{call("resume")}
+    }
+    private fun openGuide(){
+        val root=gameRoot?:return
+        guidePanel?.let{root.removeView(it)}
+        val choices=listOf("play" to "Resume game","gamepad" to ("Touch controls: "+if(controls?.visibility==View.VISIBLE)"On" else "Off"),"settings" to "Control opacity: $controlOpacity%","speed" to ("FPS counter: "+if(showFps)"On" else "Off"),"exit" to "Exit to dashboard")
+        val view=MetroOverlay(this,"Xbox Guide • "+gameName,choices,{i->
+            when(i){
+                0->closeGuide()
+                1->{controls?.let{it.visibility=if(it.visibility==View.VISIBLE)View.GONE else View.VISIBLE;touchEnabled=it.visibility==View.VISIBLE};settings.edit().putBoolean(gameId+".touch",touchEnabled).apply();openGuide()}
+                2->{controlOpacity=if(controlOpacity>=100)25 else minOf(100,controlOpacity+25);settings.edit().putInt(gameId+".opacity",controlOpacity).apply();controls?.invalidate();openGuide()}
+                3->{showFps=!showFps;settings.edit().putBoolean(gameId+".fps",showFps).apply();openGuide()}
+                4->finish()
+            }
+        },{closeGuide()})
+        guidePanel=view;root.addView(view,FrameLayout.LayoutParams(-1,-1));view.requestFocus()
+    }
     override fun onBackPressed(){
         if(!booted){finish();return}
-        if(guideVisible)return
+        if(guideVisible){closeGuide();return}
         controls?.release();guideVisible=true
-        runCatching{call("pause")}
-        fun resumeGame(){guideVisible=false;runCatching{call("resume")}}
-        AlertDialog.Builder(this).setTitle("Xbox Guide • "+gameName).setItems(arrayOf("Resume game","Toggle touch controls","Toggle FPS display","Exit to dashboard")){_,i->when(i){0->resumeGame();1->{controls?.let{it.visibility=if(it.visibility==View.VISIBLE)View.GONE else View.VISIBLE;touchEnabled=it.visibility==View.VISIBLE};settings.edit().putBoolean(gameId+".touch",touchEnabled).apply();resumeGame()};2->{showFps=!showFps;settings.edit().putBoolean(gameId+".fps",showFps).apply();resumeGame()};3->finish()}}.setOnCancelListener{resumeGame()}.show()
+        runCatching{call("pause")};openGuide()
     }
     override fun onPause(){controls?.release();if(booted&&!closing)runCatching{call("pause");call("flush_gpu_caches")};super.onPause()}
-    override fun onResume(){super.onResume();if(booted&&surfaceReady&&!closing)runCatching{if(call("is_paused")==true)call("resume")}}
+    override fun onResume(){super.onResume();if(booted&&surfaceReady&&!closing&&!guideVisible)runCatching{if(call("is_paused")==true)call("resume")}}
     override fun onDestroy(){closing=true;handler.removeCallbacksAndMessages(null);controls?.release();super.onDestroy();android.os.Process.killProcess(android.os.Process.myPid())}
 }

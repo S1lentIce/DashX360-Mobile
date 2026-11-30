@@ -3,7 +3,10 @@ package com.zivvoz.dashx360
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
-import android.graphics.Color
+import android.graphics.*
+import android.view.MotionEvent
+import android.view.WindowManager
+import android.util.LruCache
 import android.graphics.Typeface
 import android.graphics.BitmapFactory
 import android.graphics.Bitmap
@@ -27,7 +30,37 @@ class DiscLibraryActivity:Activity(){
     private val io=Executors.newSingleThreadExecutor()
     private val prefs by lazy{getSharedPreferences("virtual_discs",0)}
     private val folder by lazy{File(getExternalFilesDir(null)?:filesDir,"virtual-discs").apply{mkdirs()}}
-    private lateinit var column:LinearLayout
+    private lateinit var root:FrameLayout
+    private lateinit var libraryView:LibraryView
+    private var overlay:MetroOverlay?=null
+    private var focusedId=""
+    private var coverStatus=""
+    private var importPercent=-1
+    private val imageWorker=Executors.newSingleThreadExecutor()
+    private val images=object:LruCache<String,Bitmap>(12*1024*1024){override fun sizeOf(key:String,value:Bitmap)=value.allocationByteCount}
+    private val queued=mutableSetOf<String>()
+    private fun image(id:String):Bitmap?{
+        val file=coverFile(id);if(!file.isFile)return null
+        val key=id+":"+file.lastModified()
+        images.get(key)?.let{return it}
+        if(!queued.add(key)||imageWorker.isShutdown)return null
+        imageWorker.execute{
+            val b=runCatching{BitmapFactory.decodeFile(file.path,BitmapFactory.Options().apply{inSampleSize=2})}.getOrNull()
+            runOnUiThread{queued.remove(key);if(b!=null&&!isDestroyed){images.put(key,b);if(::libraryView.isInitialized)libraryView.invalidate()}}
+        };return null
+    }
+    private fun choose(title:String,items:List<Pair<String,String>>,action:(Int)->Unit){
+        closeOverlay()
+        val view=MetroOverlay(this,title,items,{i->closeOverlay();action(i)},{closeOverlay()})
+        overlay=view;root.addView(view,FrameLayout.LayoutParams(-1,-1));view.requestFocus()
+    }
+    private fun closeOverlay(){overlay?.let{root.removeView(it)};overlay=null;if(::libraryView.isInitialized)libraryView.requestFocus()}
+    private fun message(title:String,body:String){choose(title,listOf("info" to body,"back" to "Back")){}}
+    override fun onBackPressed(){if(overlay!=null)closeOverlay()else if(!working)finish()}
+    override fun dispatchKeyEvent(event:KeyEvent):Boolean{
+        if(event.action==KeyEvent.ACTION_DOWN&&overlay!=null){return overlay!!.key(event.keyCode)||super.dispatchKeyEvent(event)}
+        return super.dispatchKeyEvent(event)
+    }
     private var working=false
     private val catalog by lazy{CoverCatalog(this)}
     private var coverAttempted=false
@@ -44,8 +77,7 @@ class DiscLibraryActivity:Activity(){
         if(working)return
         val missing=discs().filter{!coverFile(it.optString("file")).isFile}
         if(missing.isEmpty()){if(manual)Toast.makeText(this,"All covers are present",Toast.LENGTH_SHORT).show();return}
-        working=true
-        if(manual)Toast.makeText(this,"Looking for missing Xbox 360 covers…",Toast.LENGTH_SHORT).show()
+        working=true;coverStatus="Downloading missing covers…";if(::libraryView.isInitialized)libraryView.invalidate()
         io.execute{
             var count=0
             val ok=runCatching{
@@ -60,7 +92,7 @@ class DiscLibraryActivity:Activity(){
                 val updated=missing.associateBy{it.optString("file")}
                 save(discs().map{updated[it.optString("file")]?:it})
             }.isSuccess
-            runOnUiThread{working=false;if(!isFinishing&&!isDestroyed){render();if(manual)Toast.makeText(this,if(ok)"$count covers downloaded. Use Search cover for unmatched titles." else "Cover catalog unavailable",Toast.LENGTH_LONG).show()}}
+            runOnUiThread{working=false;coverStatus="";if(!isFinishing&&!isDestroyed){render();if(manual)Toast.makeText(this,if(ok)"$count covers downloaded. Use Search cover for unmatched titles." else "Cover catalog unavailable",Toast.LENGTH_LONG).show()}}
         }
     }
     private fun searchCover(item:JSONObject){
@@ -88,7 +120,7 @@ class DiscLibraryActivity:Activity(){
     private fun showOptions(item:JSONObject){
         if(working){Toast.makeText(this,"Please finish the current library operation",Toast.LENGTH_SHORT).show();return}
         val id=item.optString("file");val name=item.optString("name");val file=File(folder,id)
-        AlertDialog.Builder(this).setTitle(name).setItems(arrayOf("Play disc","Insert without playing","Change cover","Rename","Game details","Remove imported copy","Search cover online","Toggle favorite","Game settings")){_,i->
+        choose(name,listOf("play" to "Play disc","insert" to "Insert without playing","image" to "Change cover","edit" to "Rename","info" to "Game details","trash" to "Remove imported copy","image" to "Search cover online","star" to "Toggle favorite","settings" to "Game settings")){i->
             when(i){
                 0->play(item)
                 1->{prefs.edit().putString("inserted",id).apply();render()}
@@ -100,7 +132,7 @@ class DiscLibraryActivity:Activity(){
                 7->{save(discs().map{if(it.optString("file")==id)it.put("favorite",!it.optBoolean("favorite"))else it});render()}
                 5->AlertDialog.Builder(this).setTitle("Remove imported copy?").setMessage("Your original file is not deleted.").setPositiveButton("Remove"){_,_->if(file.exists()&&!file.delete()){Toast.makeText(this,"Unable to delete local copy",Toast.LENGTH_SHORT).show();return@setPositiveButton};coverFile(id).delete();save(discs().filter{it.optString("file")!=id});if(tray==id)prefs.edit().remove("inserted").apply();render()}.setNegativeButton("Cancel",null).show()
             }
-        }.setNegativeButton("Back",null).show()
+        }
     }
     private fun gameSettings(id:String,name:String){
         val config=getSharedPreferences("emu_settings",0)
@@ -142,50 +174,135 @@ class DiscLibraryActivity:Activity(){
     private fun coreIncluded():Boolean=runCatching{Class.forName("xendroid.compose.Emulator",false,classLoader);true}.getOrDefault(false)
     private fun coreReady():Boolean=Build.SUPPORTED_ABIS.contains("arm64-v8a")&&Build.VERSION.SDK_INT>=29&&packageManager.hasSystemFeature("android.hardware.vulkan.version")&&coreIncluded()
     private fun showCoreStatus(){
-        val root=FrameLayout(this)
-        val dialog=android.app.Dialog(this)
-        val panel=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(28),dp(20),dp(28),dp(20));setBackgroundColor(0xFFE8ECEE.toInt())}
-        panel.addView(TextView(this).apply{text="Xbox 360";textSize=26f;setTextColor(0xFF333638.toInt())})
-        panel.addView(TextView(this).apply{text=if(!coreIncluded())"This APK does not contain the emulator. Return to the dashboard and check for a newer integrated release." else "This device does not meet the native core's minimum ARM64, Android 10 and Vulkan requirements.";textSize=18f;setTextColor(0xFF333638.toInt())})
-        panel.addView(Button(this).apply{text="Back";isAllCaps=false;setTextColor(Color.WHITE);backgroundTintList=android.content.res.ColorStateList.valueOf(0xFF028D02.toInt());setOnClickListener{dialog.dismiss()}})
-        root.addView(panel);dialog.setContentView(root);dialog.show();dialog.window?.setLayout((resources.displayMetrics.widthPixels*.65f).toInt(),-2)
+        val reason=if(!coreIncluded())"Emulator missing from APK" else "ARM64 / Android 10 / Vulkan required"
+        choose("Xbox 360 compatibility",listOf("info" to reason,"info" to "ABI: "+Build.SUPPORTED_ABIS.joinToString(),"info" to "Android API "+Build.VERSION.SDK_INT,"back" to "Return to library")){}
     }
-    override fun onCreate(state:Bundle?){super.onCreate(state);window.decorView.systemUiVisibility=5894;render();column.postDelayed({if(!isFinishing&&!isDestroyed&&!coverAttempted){coverAttempted=true;downloadCovers(false)}},450)}
-    private fun render(){
-        column=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(30,18,30,18);background=android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0xFF3C4143.toInt(),0xFFC7C9C8.toInt()))}
-        val title=TextView(this).apply{text="games   •   xbox 360 library";textSize=27f;setTextColor(Color.WHITE);typeface=Typeface.create("sans-serif-light",0)}
-        column.addView(title)
-        column.addView(TextView(this).apply{text=inserted()?.let{"Disc inserted: "+it.optString("name")}?: "Tray empty";setTextColor(Color.WHITE);textSize=18f})
-        column.addView(TextView(this).apply{text=if(coreReady())"Experimental integrated ARM64 core • select a disc to play" else if(coreIncluded())"Device requirements not met • ARM64 / Android 10 / Vulkan" else "Emulator not installed in this APK • check System Update";setTextColor(Color.WHITE)})
-        val bar=LinearLayout(this)
-        fun button(label:String,action:()->Unit){bar.addView(Button(this).apply{text=label;isAllCaps=false;setOnClickListener{action()}})}
-        button("Insert disc"){if(!working)startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="*/*";addCategory(Intent.CATEGORY_OPENABLE)},501)}
-        button("Play disc"){inserted()?.let{play(it)}?:Toast.makeText(this,"Insert a disc first",Toast.LENGTH_SHORT).show()}
-        button("Eject"){if(!working&&inserted()!=null){prefs.edit().remove("inserted").apply();notifyAward("first_eject");render()}}
-        button("Covers"){downloadCovers(true)}
-        button("Filter"){val options=arrayOf("All titles","Favorites","Recent imports","Search titles");AlertDialog.Builder(this).setTitle("Show me").setItems(options){_,i->when(i){0->{favoritesOnly=false;sortMode=0;filter="";render()};1->{favoritesOnly=true;filter="";render()};2->{favoritesOnly=false;filter="";sortMode=1;render()};3->{val q=EditText(this).apply{setSingleLine(true)};AlertDialog.Builder(this).setTitle("Search library").setView(q).setPositiveButton("Search"){_,_->filter=q.text.toString();favoritesOnly=false;render()}.show()}}}.show()}
-        button("System info"){AlertDialog.Builder(this).setTitle("Xbox 360 compatibility").setMessage("ARM64: "+Build.SUPPORTED_ABIS.joinToString()+"\nAndroid: "+Build.VERSION.SDK_INT+"\nVulkan: "+packageManager.hasSystemFeature("android.hardware.vulkan.version")+"\nCore: "+(if(coreReady())"included (experimental)" else "not bundled")).setPositiveButton("OK",null).show()}
-        button("Back"){finish()}
-        val barScroll=HorizontalScrollView(this).apply{isHorizontalScrollBarEnabled=false;addView(bar)}
-        column.addView(barScroll)
-        val scroll=HorizontalScrollView(this);val strip=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
-        val visible=discs().filter{(!favoritesOnly||it.optBoolean("favorite"))&&it.optString("name").contains(filter,true)}.let{if(sortMode==1)it.asReversed()else it.sortedBy{g->g.optString("name").lowercase()}}
-        visible.forEach{item->
-            val name=item.optString("name");val file=File(folder,item.getString("file"))
-            val card=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(9,9,9,9);background=android.graphics.drawable.GradientDrawable().apply{setColor(0xFFF4F4F4.toInt());setStroke(2,0xFFB8B8B8.toInt())};isFocusable=true;isClickable=true;setOnFocusChangeListener{v,focused->v.animate().scaleX(if(focused)1.05f else 1f).scaleY(if(focused)1.05f else 1f).setDuration(160).start()}}
-            card.addView(TextView(this).apply{text="XBOX 360";textSize=17f;gravity=Gravity.CENTER;setTextColor(Color.WHITE);setBackgroundColor(0xFF028D02.toInt())},LinearLayout.LayoutParams(-1,36))
-            val cover=coverFile(item.optString("file"))
-            val image=if(cover.isFile)BitmapFactory.decodeFile(cover.path,BitmapFactory.Options().apply{inSampleSize=2})else null
-            if(image!=null)card.addView(ImageView(this).apply{setImageBitmap(image);scaleType=ImageView.ScaleType.CENTER_CROP},LinearLayout.LayoutParams(-1,0,1f))
-            else card.addView(TextView(this).apply{text="◉";gravity=Gravity.CENTER;textSize=56f;setTextColor(0xFF777777.toInt())},LinearLayout.LayoutParams(-1,0,1f))
-            card.addView(TextView(this).apply{text=(if(item.optBoolean("favorite"))"★ " else "")+name;setTextColor(0xFF333333.toInt());maxLines=3;textSize=16f})
-            card.setOnClickListener{play(item)}
-            card.setOnLongClickListener{showOptions(item);true}
-            card.setOnKeyListener{_,key,event->if(key==KeyEvent.KEYCODE_BUTTON_X&&event.action==KeyEvent.ACTION_DOWN){showOptions(item);true}else false}
-            strip.addView(card,LinearLayout.LayoutParams(dp(156),dp(216)).apply{setMargins(dp(5),dp(5),dp(5),dp(5))})
+    private fun visibleDiscs()=discs().filter{(!favoritesOnly||it.optBoolean("favorite"))&&it.optString("name").contains(filter,true)}.let{if(sortMode==1)it.asReversed()else it.sortedBy{g->g.optString("name").lowercase()}}
+    private fun selectFile(){if(!working)startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="*/*";addCategory(Intent.CATEGORY_OPENABLE)},501)}
+    private fun filterMenu(){
+        choose("Show me",listOf("disc" to "All games","star" to "Favorites","filter" to "Recent imports","filter" to "Search titles")){i->
+            when(i){0->{favoritesOnly=false;sortMode=0;filter=""};1->{favoritesOnly=true;filter=""};2->{favoritesOnly=false;filter="";sortMode=1};3->{val q=EditText(this).apply{setSingleLine(true);setText(filter)};AlertDialog.Builder(this).setTitle("Search library").setView(q).setPositiveButton("Search"){_,_->filter=q.text.toString();favoritesOnly=false;render()}.setNegativeButton("Back",null).show()}};render()
         }
-        if(visible.isEmpty())strip.addView(TextView(this).apply{text="No discs. Select Insert disc to add your own ISO or XEX.";setTextColor(Color.WHITE);textSize=20f;setPadding(15,35,15,20)})
-        scroll.addView(strip);column.addView(scroll,LinearLayout.LayoutParams(-1,0,1f));setContentView(column)
+    }
+    private fun action(i:Int){
+        when(i){
+            0->selectFile()
+            1->inserted()?.let{play(it)}?:selectFile()
+            2->if(!working&&inserted()!=null){prefs.edit().remove("inserted").apply();notifyAward("first_eject");render()}
+            3->downloadCovers(true)
+            4->filterMenu()
+            5->showCoreStatus()
+            6->if(!working)finish()
+        }
+    }
+    override fun onCreate(state:Bundle?){
+        super.onCreate(state);window.decorView.systemUiVisibility=5894
+        if(Build.VERSION.SDK_INT>=28){val attrs=window.attributes;attrs.layoutInDisplayCutoutMode=WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;window.attributes=attrs}
+        root=FrameLayout(this);libraryView=LibraryView();root.addView(libraryView,FrameLayout.LayoutParams(-1,-1));setContentView(root);render()
+        libraryView.postDelayed({if(!isFinishing&&!isDestroyed&&!coverAttempted){coverAttempted=true;downloadCovers(false)}},450)
+    }
+    override fun onWindowFocusChanged(hasFocus:Boolean){super.onWindowFocusChanged(hasFocus);if(hasFocus)window.decorView.systemUiVisibility=5894}
+    private fun render(){if(::libraryView.isInitialized){libraryView.reload();libraryView.invalidate()}}
+    private inner class LibraryView:View(this@DiscLibraryActivity){
+        private val p=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val font=Typeface.create("sans-serif-light",0)
+        private var data=emptyList<JSONObject>()
+        private var selected=0;private var toolbar=false;private var tool=0
+        private var scroll=0f;private var animator:android.animation.ValueAnimator?=null
+        private var scale=1f;private var ox=0f;private var oy=0f
+        private var downX=0f;private var downY=0f;private var downAt=0L
+        private val labels=listOf("Insert disc","Play disc","Eject","Covers","Filter","System info","Back")
+        private val icons=listOf("insert","play","eject","image","filter","info","back")
+        init{isFocusableInTouchMode=true;isClickable=true;contentDescription="Xbox 360 game library"}
+        fun reload(){
+            data=visibleDiscs();val idx=data.indexOfFirst{it.optString("file")==focusedId}
+            selected=if(idx>=0)idx else selected.coerceIn(0,(data.size-1).coerceAtLeast(0))
+            if(data.isEmpty())toolbar=true
+            updateScroll(false);invalidate()
+        }
+        private fun updateScroll(animated:Boolean){
+            focusedId=data.getOrNull(selected)?.optString("file").orEmpty()
+            val target=((selected-1).coerceAtLeast(0)*196f).coerceAtMost((data.size*196f-754f).coerceAtLeast(0f))
+            animator?.cancel()
+            if(animated){animator=android.animation.ValueAnimator.ofFloat(scroll,target).apply{duration=180;interpolator=android.view.animation.DecelerateInterpolator();addUpdateListener{scroll=it.animatedValue as Float;postInvalidateOnAnimation()};start()}}else scroll=target
+        }
+        private fun fill(c:Canvas,l:Float,t:Float,r:Float,b:Float,col:Int){p.shader=null;p.color=col;p.style=Paint.Style.FILL;c.drawRect(l,t,r,b,p)}
+        private fun text(c:Canvas,s:String,x:Float,y:Float,size:Float,col:Int=Color.WHITE){p.shader=null;p.color=col;p.typeface=font;p.textSize=size;p.textAlign=Paint.Align.LEFT;c.drawText(s,x,y,p)}
+        private fun fit(c:Canvas,s:String,x:Float,y:Float,size:Float,max:Float,col:Int=Color.WHITE){p.typeface=font;p.textSize=size;val v=if(p.measureText(s)<=max)s else s.take(p.breakText(s,true,(max-20).coerceAtLeast(1f),null))+"…";text(c,v,x,y,size,col)}
+        private fun wrap(c:Canvas,s:String,x:Float,y:Float,size:Float,max:Float,col:Int,maxLines:Int=3){p.typeface=font;p.textSize=size;var line="";var n=0;for(word in s.split(" ")){val next=if(line.isEmpty())word else "$line $word";if(line.isNotEmpty()&&p.measureText(next)>max){fit(c,line,x,y+n*size*1.25f,size,max,col);n++;if(n>=maxLines)return;line=word}else line=next};if(n<maxLines)fit(c,line,x,y+n*size*1.25f,size,max,col)}
+        override fun onDraw(c:Canvas){
+            super.onDraw(c);p.shader=LinearGradient(0f,0f,0f,height.toFloat().coerceAtLeast(1f),intArrayOf(0xFF3C4143.toInt(),0xFF666B6D.toInt(),0xFFC7C9C8.toInt()),floatArrayOf(0f,.45f,1f),Shader.TileMode.CLAMP);c.drawRect(0f,0f,width.toFloat(),height.toFloat(),p);p.shader=null
+            scale=minOf(width/1280f,height/720f).coerceAtLeast(.01f);ox=(width-1280*scale)/2;oy=(height-720*scale)/2;c.save();c.translate(ox,oy);c.scale(scale,scale)
+            text(c,"games",75f,68f,30f,0xFFCFD5D6.toInt());text(c,"My Games",75f,120f,44f)
+            fit(c,if(coreReady())"Xbox 360 • integrated core" else "Xbox 360 • compatibility check required",760f,78f,21f,448f)
+            fit(c,inserted()?.let{"Disc inserted: "+it.optString("name")}?: "Tray empty",75f,154f,21f,1100f)
+            for(i in labels.indices){val x=75f+i*163f;val active=toolbar&&tool==i;fill(c,x,175f,x+157f,233f,if(active)0xFF028D02.toInt() else 0xFF596163.toInt());MetroIcons.draw(c,p,icons[i],x+9,191f,23f,Color.WHITE);fit(c,labels[i],x+41,211f,18f,111f)}
+            val left=75f;val top=262f;val right=832f
+            c.save();c.clipRect(left,top-7,right,588f)
+            if(data.isEmpty()){
+                MetroIcons.draw(c,p,"disc",108f,331f,80f,0xFFE6EBEC.toInt())
+                text(c,"Your virtual drive is empty",205f,366f,30f)
+                text(c,"Insert your own ISO, XEX or ZAR to begin.",205f,407f,21f)
+            }
+            data.forEachIndexed{i,item->
+                val x=left+i*196f-scroll+5f;if(x+188<left||x>right)return@forEachIndexed
+                val active=!toolbar&&i==selected;val col=if(active)0xFF028D02.toInt() else 0xFFF0F3F3.toInt()
+                fill(c,x,top,x+188,top+314,col)
+                fill(c,x+5,top+5,x+183,top+35,0xFF028D02.toInt());text(c,"XBOX 360",x+17,top+27,20f)
+                val bmp=image(item.optString("file"))
+                val art=RectF(x+5,top+35,x+183,top+252)
+                if(bmp!=null){val ratio=maxOf(art.width()/bmp.width,art.height()/bmp.height);val ww=bmp.width*ratio;val hh=bmp.height*ratio;c.save();c.clipRect(art);p.color=Color.WHITE;c.drawBitmap(bmp,null,RectF(art.centerX()-ww/2,art.centerY()-hh/2,art.centerX()+ww/2,art.centerY()+hh/2),p);c.restore()}
+                else{fill(c,art.left,art.top,art.right,art.bottom,0xFFD7DEDF.toInt());MetroIcons.draw(c,p,"disc",art.centerX()-34,art.centerY()-34,68f,0xFF747E81.toInt())}
+                val fg=if(active)Color.WHITE else 0xFF333638.toInt()
+                wrap(c,item.optString("catalogTitle").ifBlank{item.optString("name")},x+9,top+273,19f,169f,fg,2)
+                if(item.optBoolean("favorite")){fill(c,x+149,top+38,x+180,top+69,0xCC333638.toInt());MetroIcons.draw(c,p,"star",x+153,top+42,23f,Color.WHITE)}
+            }
+            c.restore()
+            fill(c,850f,top,1210f,576f,0xFFE7ECEC.toInt());fill(c,850f,top,1210f,top+5,0xFF028D02.toInt())
+            val item=data.getOrNull(selected)
+            val dark=0xFF333638.toInt()
+            if(item!=null){
+                wrap(c,item.optString("catalogTitle").ifBlank{item.optString("name")},872f,top+45,27f,316f,dark,2)
+                text(c,"Game details",872f,top+118,19f,0xFF667073.toInt())
+                fit(c,"Format: "+File(item.optString("file")).extension.uppercase(),872f,top+150,20f,315f,dark)
+                fit(c,"Size: "+android.text.format.Formatter.formatFileSize(this@DiscLibraryActivity,File(folder,item.optString("file")).length()),872f,top+178,20f,315f,dark)
+                fit(c,"Title ID: "+item.optString("titleId","Unknown"),872f,top+206,20f,315f,dark)
+                fit(c,if(item.optString("file")==tray)"Inserted in virtual drive" else "Ready to insert",872f,top+250,20f,315f,dark)
+                text(c,"X  Game options",872f,top+288,19f,dark)
+            }else{MetroIcons.draw(c,p,"info",872f,top+24,36f,dark);wrap(c,"Add a game to your virtual library.",872f,top+95,25f,310f,dark)}
+            if(working||coverStatus.isNotEmpty())fit(c,if(importPercent>=0)"Inserting disc: $importPercent%" else if(coverStatus.isNotEmpty())coverStatus else "Working…",75f,621f,20f,1100f)
+            if(data.size>4){val w=754f*minOf(1f,4f/data.size);val max=(data.size*196f-754f).coerceAtLeast(1f);fill(c,75f,590f,829f,594f,0x55777777);fill(c,75f+(754f-w)*scroll/max,590f,75f+(754f-w)*scroll/max+w,594f,Color.WHITE)}
+            text(c,"A  Select",75f,675f,20f);text(c,"B  Back",220f,675f,20f);text(c,"X  Options",355f,675f,20f);text(c,"Y  Filter",520f,675f,20f)
+            fit(c,(if(data.isEmpty())0 else selected+1).toString()+" / "+data.size,1090f,675f,20f,120f)
+            c.restore()
+        }
+        private fun move(delta:Int){if(toolbar)tool=(tool+delta).coerceIn(0,labels.lastIndex)else{selected=(selected+delta).coerceIn(0,(data.size-1).coerceAtLeast(0));updateScroll(true)};invalidate()}
+        private fun activate(){if(toolbar)action(tool)else data.getOrNull(selected)?.let{play(it)}}
+        override fun onKeyDown(key:Int,e:KeyEvent):Boolean{
+            when(key){
+                KeyEvent.KEYCODE_DPAD_LEFT->move(-1);KeyEvent.KEYCODE_DPAD_RIGHT->move(1)
+                KeyEvent.KEYCODE_DPAD_UP->{toolbar=true;invalidate()};KeyEvent.KEYCODE_DPAD_DOWN->{if(data.isNotEmpty())toolbar=false;invalidate()}
+                KeyEvent.KEYCODE_BUTTON_A,KeyEvent.KEYCODE_ENTER,KeyEvent.KEYCODE_DPAD_CENTER->if(e.repeatCount==0)activate()
+                KeyEvent.KEYCODE_BUTTON_X->if(e.repeatCount==0)data.getOrNull(selected)?.let{showOptions(it)}
+                KeyEvent.KEYCODE_BUTTON_Y->if(e.repeatCount==0)filterMenu()
+                KeyEvent.KEYCODE_BUTTON_B,KeyEvent.KEYCODE_BACK,KeyEvent.KEYCODE_ESCAPE->if(!working)finish()
+                else->return super.onKeyDown(key,e)
+            };return true
+        }
+        override fun onTouchEvent(e:MotionEvent):Boolean{
+            val x=(e.x-ox)/scale;val y=(e.y-oy)/scale
+            if(e.actionMasked==MotionEvent.ACTION_DOWN){downX=x;downY=y;downAt=android.os.SystemClock.uptimeMillis();return true}
+            if(e.actionMasked==MotionEvent.ACTION_UP){
+                if(kotlin.math.abs(x-downX)>55&&downY in 250f..580f){toolbar=false;move(if(x<downX)1 else -1);return true}
+                when{
+                    y in 175f..233f&&x>=75f->{val i=((x-75)/163).toInt();if(i in labels.indices){tool=i;toolbar=true;activate()}}
+                    y in 262f..576f&&x in 75f..832f->{val i=((x-75+scroll)/196).toInt();if(i in data.indices){selected=i;toolbar=false;updateScroll(true);if(android.os.SystemClock.uptimeMillis()-downAt>450)showOptions(data[i])else play(data[i])}}
+                    y in 262f..576f&&x in 850f..1210f->data.getOrNull(selected)?.let{showOptions(it)}
+                    y>=640f->when{ x<200->activate();x<350->if(!working)finish();x<500->data.getOrNull(selected)?.let{showOptions(it)};x<650->filterMenu()}
+                };invalidate()
+            };return true
+        }
+        override fun onDetachedFromWindow(){animator?.cancel();super.onDetachedFromWindow()}
     }
     override fun onActivityResult(request:Int,result:Int,data:Intent?){
         super.onActivityResult(request,result,data);val uri=data?.data?:return
@@ -213,5 +330,5 @@ class DiscLibraryActivity:Activity(){
             runOnUiThread{working=false;if(!isDestroyed&&!isFinishing){progress.dismiss();activeProgress=null;if(ok){notifyAward("first_disc");if(discs().size>=3)notifyAward("disc_collection")};render();if(ok)downloadCovers(false);Toast.makeText(this,if(ok)"Disc inserted" else "Import failed: check available storage",Toast.LENGTH_LONG).show()}}
         }
     }
-    override fun onDestroy(){activeProgress?.dismiss();activeProgress=null;io.shutdownNow();super.onDestroy()}
+    override fun onDestroy(){activeProgress?.dismiss();activeProgress=null;imageWorker.shutdownNow();io.shutdownNow();super.onDestroy()}
 }
