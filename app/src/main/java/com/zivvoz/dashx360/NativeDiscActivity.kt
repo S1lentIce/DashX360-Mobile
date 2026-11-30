@@ -43,7 +43,7 @@ class NativeDiscActivity:Activity(),SurfaceHolder.Callback{
             if(closing)return
             val v=fpsView;v?.visibility=if(showFps)View.VISIBLE else View.GONE
             if(ready()){
-                val fps=runCatching{(call("instant_fps") as Number).toDouble()}.getOrDefault(0.0)
+                val fps=runCatching{(call("average_fps") as Number).toDouble()}.getOrDefault(0.0)
                 val ms=runCatching{(call("last_frame_time_ms") as Number).toDouble()}.getOrDefault(0.0)
                 val thermal=if(Build.VERSION.SDK_INT>=29)runCatching{getSystemService(android.os.PowerManager::class.java).currentThermalStatus}.getOrDefault(-1)else -1
                 performance?.sample(fps,ms,thermal)
@@ -93,6 +93,7 @@ class NativeDiscActivity:Activity(),SurfaceHolder.Callback{
             if(!config.exists())defaults.copyTo(config)
             val session=File(storage,"dashx360-session.config.toml")
             GameGraphics(settings,gameId).writeSession(config,session)
+            performance?.configure(gpu,session)
             val uriList=File(storage,"uri_info_list.json");if(!uriList.exists())uriList.writeText("{}")
             type=Class.forName("xendroid.compose.Emulator")
             type!!.getMethod("load_library").invoke(null)

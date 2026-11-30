@@ -70,3 +70,6 @@ Corrects the mixed Int/Double star icon radius that prevented Kotlin compilation
 
 ## v0.6.9 — performance diagnostics
 Adds per-disc shader pipeline thread, audio queue and Vulkan draw-split controls; guards scaled rendering against the pinned core's UMA restriction; caches JNI method lookup and suppresses redundant input events; samples real native FPS and frame time once per second, saves local session reports, and warns on severe Android thermal status. No measured FPS improvement is claimed. See docs/PERFORMANCE.md for reproducible testing and recomp research.
+
+## v0.7.0 — Next-generation core laboratory
+Keeps pinned baseline XenDroid for releases. Adds isolated Xendroid+ build/contract validation and a separate lab application ID; CI does not distribute the combined lab APK pending license review. Performance reports now use sampled native sliding-window FPS, retain the previous report, record device/GPU/core/config identity and support copying diagnostics. No speed increase or candidate runtime compatibility is claimed. See docs/CORE-LAB.md.

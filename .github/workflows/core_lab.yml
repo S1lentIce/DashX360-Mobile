@@ -1,0 +1,80 @@
+name: Next-generation core laboratory
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/core_lab.yml'
+      - 'tools/check_core_contract.py'
+permissions:
+  contents: read
+jobs:
+  lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CORE_REV: c21c84bb28d22d6e9775e313382d398d40795e5b
+      XENDROID_NINJA_JOBS: '2'
+      XENDROID_THINLTO_JOBS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: false
+      - name: Fetch pinned candidate (vendored native tree)
+        run: |
+          git init "$RUNNER_TEMP/plus"
+          git -C "$RUNNER_TEMP/plus" fetch --depth=1 https://github.com/phforner0/Xendroid-Plus.git "$CORE_REV"
+          git -C "$RUNNER_TEMP/plus" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/plus" rev-parse HEAD)" = "$CORE_REV"
+      - name: Native toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build python3 glslang-tools spirv-tools
+          sdkmanager "platforms;android-35" "ndk;29.0.14206865" "cmake;3.30.3"
+      - name: Build candidate AAR
+        run: |
+          cd "$RUNNER_TEMP/plus"
+          printf 'sdk.dir=%s\ncmake.dir=%s/cmake/3.30.3\n' "$ANDROID_HOME" "$ANDROID_HOME" > local.properties
+          chmod +x gradlew
+          ./gradlew :emulator-core:assembleRelease --no-daemon --max-workers=2
+      - name: Verify host JNI contract
+        run: |
+          mkdir -p app/libs core-report
+          cp "$RUNNER_TEMP/plus/emulator-core/build/outputs/aar/emulator-core-release.aar" app/libs/xendroid-core.aar
+          python3 tools/check_core_contract.py app/libs/xendroid-core.aar | tee core-report/contract.txt
+          cp "$RUNNER_TEMP/plus/LICENSE" core-report/Xendroid-Plus-LICENSE.txt
+          cp "$RUNNER_TEMP/plus/THIRD-PARTY-NOTICES.md" core-report/THIRD-PARTY-NOTICES.md
+      - name: Prepare pinned dashboard
+        run: |
+          git init "$RUNNER_TEMP/dashx360-upstream"
+          git -C "$RUNNER_TEMP/dashx360-upstream" fetch --depth=1 https://github.com/ZivvoZ/dashx360.git 7d92705cf2131e6159120cfa5ae10736ddfabf68
+          git -C "$RUNNER_TEMP/dashx360-upstream" checkout --detach FETCH_HEAD
+          python3 tools/import_upstream.py "$RUNNER_TEMP/dashx360-upstream" app/src/main/assets/upstream/metro.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Compile isolated lab APK (no public distribution)
+        run: |
+          gradle assembleDebug -PdashCoreLab=true --no-daemon --stacktrace
+          apk=$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)
+          test -n "$apk"
+          unzip -l "$apk" | grep 'lib/arm64-v8a/libe.so'
+          unzip -l "$apk" | grep 'assets/config/default_config.toml'
+          sha256sum "$apk" >> core-report/contract.txt
+          echo "Build succeeded; native execution not tested. APK not uploaded pending license review." >> core-report/contract.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: next-gen-core-contract-report
+          path: core-report/
+          if-no-files-found: warn

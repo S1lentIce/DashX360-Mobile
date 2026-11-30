@@ -125,6 +125,7 @@ class ReleaseUpdater(private val activity:Activity) {
         return updates.sortedWith(compareByDescending<Update>{it.code}.thenBy{it.preview})
     }
     fun check(manual:Boolean){
+        if(activity.packageName.endsWith(".corelab")){if(manual)state("Core laboratory build. Normal releases do not update this separate installation.","Back",{dialog?.dismiss()});return}
         if(worker.isShutdown||!busy.compareAndSet(false,true))return
         val now=System.currentTimeMillis()
         if(!manual&&(dialog?.isShowing==true||pendingPermission)){busy.set(false);return}

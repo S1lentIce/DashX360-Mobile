@@ -148,10 +148,30 @@ class DiscLibraryActivity:Activity(){
     }
     private fun performanceReport(id:String,name:String){
         val report=SessionPerformance.read(this,id)
+        val previous=SessionPerformance.read(this,id,true)
         fun format(key:String)=if(report==null||report.isNull(key))"Unavailable" else String.format(java.util.Locale.US,"%.1f",report.optDouble(key))
-        val rows=if(report==null)listOf("info" to "Play a game to collect performance samples.","back" to "Back")
-        else listOf("speed" to ("Mean sampled FPS: "+format("averageSampleFps")),"speed" to ("Lowest sampled FPS: "+format("lowestSampleFps")),"speed" to ("Mean sampled frame time: "+format("averageSampleFrameMs")+" ms"),"info" to ("Thermal status (Android): "+report.optInt("thermalStatus",-1)),"info" to ("Samples: "+report.optInt("samples")),"back" to "Back")
-        choose(name+" • Performance",rows){gameSettings(id,name)}
+        val rows=mutableListOf<Pair<String,String>>()
+        if(report==null)rows.add("info" to "Play a game to collect performance samples.")
+        else {
+            rows.add("speed" to ("Mean sampled FPS: "+format("averageSampleFps")))
+            rows.add("speed" to ("Lowest sampled FPS: "+format("lowestSampleFps")))
+            rows.add("speed" to ("Mean sampled frame interval: "+format("averageSampleFrameMs")+" ms"))
+            rows.add("info" to ("Thermal status: "+report.optInt("thermalStatus",-1)+" • Samples: "+report.optInt("samples")))
+            rows.add("info" to ("Core: "+report.optString("backend","Legacy report")))
+            rows.add("info" to ("GPU: "+report.optString("gpu","Unknown")))
+            if(previous!=null)rows.add("speed" to ("Previous sampled FPS: "+String.format(java.util.Locale.US,"%.1f",previous.optDouble("averageSampleFps"))))
+            rows.add("info" to "Copy diagnostic report")
+        }
+        rows.add("back" to "Back")
+        choose(name+" • Performance",rows){i->
+            if(report!=null&&i==rows.lastIndex-1){
+                val payload=JSONObject().put("game",name).put("latest",report).put("previous",previous?:JSONObject.NULL)
+                val clipboard=getSystemService(android.content.ClipboardManager::class.java)
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("DashX360 performance",payload.toString(2)))
+                Toast.makeText(this,"Diagnostic report copied",Toast.LENGTH_SHORT).show()
+            }
+            gameSettings(id,name)
+        }
     }
     private fun graphicsSettings(id:String,name:String){
         val graphics=GameGraphics(getSharedPreferences("emu_settings",0),id)
