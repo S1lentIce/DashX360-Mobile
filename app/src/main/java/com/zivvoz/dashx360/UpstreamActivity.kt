@@ -88,20 +88,35 @@ class UpstreamActivity : Activity() {
         if(items.isEmpty())return
         items.lastOrNull()?.let{AchievementNotice.show(this,it.title,it.points)}
     }
+    private data class MenuEntry(val label:String,val description:String,val value:()->String={""},val action:()->Unit)
+    private data class MetroMenu(val title:String,val subtitle:String,val entries:List<MenuEntry>,var selected:Int=0)
+    private fun item(label:String,description:String,value:()->String={""},action:()->Unit)=MenuEntry(label,description,value,action)
+    private fun external(action:()->Unit){scene.closeMenus();action()}
     private fun themeMenu(){
-        val names=arrayOf("Original Metro","Dark","Midnight","Xbox green")
-        AlertDialog.Builder(this).setTitle("Dashboard theme").setSingleChoiceItems(names,prefs.getInt("theme",0)){d,i->prefs.edit().putInt("theme",i).apply();scene.invalidate();d.dismiss()}.setNegativeButton("Back",null).show()
+        val names=listOf("Original Metro","Dark","Midnight","Xbox green")
+        scene.openMenu("Themes","Personalize the dashboard",names.mapIndexed{i,name->item(name,"Apply this dashboard color scheme.",{if(prefs.getInt("theme",0)==i)"Active" else ""}){prefs.edit().putInt("theme",i).apply();scene.invalidate()}})
+    }
+    private fun displayMenu(){
+        scene.openMenu("Display","Console settings",listOf(
+            item("Full screen","Extend the background to fill the display without stretching the original layout.",{if(prefs.getBoolean("full",true))"Active" else ""}){prefs.edit().putBoolean("full",true).apply();scene.invalidate()},
+            item("Original 16:9","Preserve the original Xbox 360 framing.",{if(!prefs.getBoolean("full",true))"Active" else ""}){prefs.edit().putBoolean("full",false).apply();scene.invalidate()}
+        ))
     }
     private fun consoleSettings(){
-        val choices=arrayOf("Display mode","Dashboard theme","UI sounds","Profile","Controller / Bluetooth","Network","Android settings","Import original assets","Replay startup","Gaming hub","Local achievements","Check for updates")
-        AlertDialog.Builder(this).setTitle("Console settings").setItems(choices){_,i->
-            when(i){
-                0->AlertDialog.Builder(this).setTitle("Display").setSingleChoiceItems(arrayOf("Full screen / adaptive","Original 16:9"),if(prefs.getBoolean("full",true))0 else 1){d,j->prefs.edit().putBoolean("full",j==0).apply();scene.invalidate();d.dismiss()}.show()
-                1->themeMenu()
-                2->{val enabled=!prefs.getBoolean("sounds",true);prefs.edit().putBoolean("sounds",enabled).apply();Toast.makeText(this,if(enabled)"Sound on" else "Sound off",Toast.LENGTH_SHORT).show()}
-                3->profile();4->startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS));5->startActivity(Intent(Settings.ACTION_WIFI_SETTINGS));6->startActivity(Intent(Settings.ACTION_SETTINGS));7->artworkDialog();8->boot();9->gamingHub();10->achievements();11->updater.check(true)
-            }
-        }.setNegativeButton("Back",null).show()
+        scene.openMenu("Console Settings","system settings",listOf(
+            item("Display","Screen framing and full-screen mode.",{if(prefs.getBoolean("full",true))"Full screen" else "16:9"}){displayMenu()},
+            item("Themes","Choose the original dashboard or another color scheme."){themeMenu()},
+            item("Audio","Enable original dashboard navigation and selection sounds.",{if(prefs.getBoolean("sounds",true))"On" else "Off"}){prefs.edit().putBoolean("sounds",!prefs.getBoolean("sounds",true)).apply();scene.invalidate()},
+            item("Profile","Edit your local gamertag, gamer picture and personal information."){external{profile()}},
+            item("Controllers","Pair a Bluetooth controller or connect a USB gamepad."){external{startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))}},
+            item("Network","Manage Wi-Fi and network connections."){external{startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))}},
+            item("Storage & resources","Import the original dashboard artwork, audio and boot video."){artworkDialog()},
+            item("Startup","Replay the original Xbox 360 startup sequence."){external{boot()}},
+            item("Gaming","Open the cloud gaming and Xbox 360 disc library."){external{gamingHub()}},
+            item("Achievements","View your local achievements and Gamerscore."){external{achievements()}},
+            item("System Update","Check, download and install updates inside DashX360.",{packageManager.getPackageInfo(packageName,0).versionName?:""}){external{updater.check(true)}},
+            item("Android settings","Open device settings when a system feature requires it."){external{startActivity(Intent(Settings.ACTION_SETTINGS))}}
+        ))
     }
     private fun findApp(vararg terms:String){
         val list=installed().filter{a->terms.any{a.name.contains(it,true)||a.pkg.contains(it,true)}}
@@ -151,11 +166,11 @@ class UpstreamActivity : Activity() {
         return super.dispatchKeyEvent(event)
     }
     private fun artworkDialog(){
-        AlertDialog.Builder(this).setTitle("Original DashX360 assets")
-            .setMessage("Download the pinned upstream source ZIP directly from GitHub for private local use (artwork, sounds and boot video), or import your own ZIP. Wi-Fi recommended.")
-            .setPositiveButton("Download original"){_,_->downloadArtwork()}
-            .setNeutralButton("Import ZIP"){_,_->chooseZip()}
-            .setNegativeButton("Later",null).show()
+        scene.openMenu("Storage & Resources","original dashboard content",listOf(
+            item("Download original assets","Download the pinned original artwork, sounds and startup video for local use. Wi-Fi recommended.",{if(File(artwork,"Boot/Boot Screen.mp4").isFile)"Installed" else "Not installed"}){external{downloadArtwork()}},
+            item("Import ZIP","Select your own original DashX360 source archive from device storage."){external{chooseZip()}},
+            item("Back","Return without changing resources."){scene.backMenu()}
+        ))
     }
     private fun downloadArtwork(){
         importArtwork {
@@ -421,6 +436,72 @@ class UpstreamActivity : Activity() {
         private var scale=1f;private var ox=0f;private var oy=0f
         private var downX=0f
         private var downY=0f
+        private val menus=mutableListOf<MetroMenu>()
+        private val menuVisible get()=menus.isNotEmpty()
+        fun openMenu(title:String,subtitle:String,entries:List<MenuEntry>){
+            if(entries.isEmpty())return
+            guideOpen=false
+            menus.add(MetroMenu(title,subtitle,entries))
+            requestFocus();invalidate()
+        }
+        fun closeMenus(){menus.clear();invalidate();requestFocus()}
+        fun backMenu(){if(menus.isNotEmpty()){menus.removeAt(menus.lastIndex);playSound("14. Back.mp3");invalidate()}}
+        private fun menuMove(delta:Int){val m=menus.lastOrNull()?:return;val i=(m.selected+delta).coerceIn(0,m.entries.lastIndex);if(i!=m.selected){m.selected=i;playSound("tile-hover.wav");invalidate()}}
+        private fun menuSelect(){val m=menus.lastOrNull()?:return;playSound("10. Select A.mp3");runCatching{m.entries[m.selected].action()}.onFailure{Toast.makeText(this@UpstreamActivity,it.message?:"Action unavailable",Toast.LENGTH_SHORT).show()};invalidate()}
+        private fun wrapMenu(c:Canvas,message:String,x:Float,y:Float,size:Float,maxWidth:Float,color:Int){
+            paint.textSize=size;paint.typeface=typeface
+            var line="";var yy=y
+            for(word in message.split(" ")){
+                val next=if(line.isEmpty())word else "$line $word"
+                if(line.isNotEmpty()&&paint.measureText(next)>maxWidth){text(c,line,x,yy,size,color);yy+=size*1.35f;line=word}else line=next
+            }
+            if(line.isNotEmpty())text(c,line,x,yy,size,color)
+        }
+        private fun drawMenu(c:Canvas){
+            val m=menus.lastOrNull()?:return
+            val start=(m.selected-3).coerceAtLeast(0).coerceAtMost((m.entries.size-7).coerceAtLeast(0))
+            paint.style=Paint.Style.FILL
+            paint.shader=LinearGradient(0f,0f,0f,720f,intArrayOf(0xFF3C4143.toInt(),0xFF666B6D.toInt(),0xFFC7C9C8.toInt()),floatArrayOf(0f,.45f,1f),Shader.TileMode.CLAMP)
+            c.drawRect(-ox/scale,-oy/scale,(width-ox)/scale,(height-oy)/scale,paint);paint.shader=null
+            text(c,m.subtitle,172f,88f,25f,0xBFFFFFFF.toInt())
+            text(c,m.title,172f,143f,43f)
+            val left=172f;val right=744f;val top=181f;val row=60f
+            paint.color=0xFFDBE0E0.toInt();c.drawRect(left,top,right,top+7*row,paint)
+            paint.color=0xFFE9EDED.toInt();c.drawRect(754f,top,1100f,top+7*row,paint)
+            for(i in start until minOf(start+7,m.entries.size)){
+                val entry=m.entries[i];val y=top+(i-start)*row
+                paint.color=if(i==m.selected)0xFF028D02.toInt() else 0xFFE0E5E5.toInt();c.drawRect(left,y,right,y+row-2,paint)
+                val fg=if(i==m.selected)Color.WHITE else 0xFF363C3D.toInt()
+                text(c,entry.label,left+20,y+37,25f,fg)
+                val v=runCatching{entry.value()}.getOrDefault("")
+                if(v.isNotEmpty()){paint.textSize=19f;val tw=paint.measureText(v);text(c,v,right-22-tw,y+37,19f,fg)}
+            }
+            if(m.entries.size>7){
+                paint.color=0xFFB3BCBD.toInt();c.drawRect(730f,top,738f,top+7*row,paint)
+                val h=7*row*7/m.entries.size;val pos=(7*row-h)*start/(m.entries.size-7)
+                paint.color=0xFF028D02.toInt();c.drawRect(730f,top+pos,738f,top+pos+h,paint)
+            }
+            val selected=m.entries[m.selected]
+            paint.color=0xFF028D02.toInt();c.drawRect(754f,top,1100f,top+7,paint)
+            wrapMenu(c,selected.label,780f,top+55,29f,293f,0xFF333638.toInt())
+            wrapMenu(c,selected.description,780f,top+132,22f,288f,0xFF505859.toInt())
+            text(c,(m.selected+1).toString()+" / "+m.entries.size,780f,top+385,18f,0xFF666D6E.toInt())
+            footer(c,listOf(Triple("A","Select",0xFF6CB344.toInt()),Triple("B","Back",0xFFD73A3A.toInt())),172f,674f)
+        }
+        private var menuDownY=0f
+        private fun menuTouch(e:MotionEvent,x:Float,y:Float):Boolean{
+            val m=menus.lastOrNull()?:return false
+            if(e.action==MotionEvent.ACTION_DOWN){menuDownY=y;return true}
+            if(e.action==MotionEvent.ACTION_UP){
+                if(abs(y-menuDownY)>45f){menuMove(((menuDownY-y)/60f).toInt().let{if(it==0)if(y<menuDownY)1 else -1 else it});return true}
+                if(y>=635f){if(x<290f)menuSelect()else backMenu();return true}
+                if(x in 172f..744f&&y in 181f..601f){
+                    val start=(m.selected-3).coerceAtLeast(0).coerceAtMost((m.entries.size-7).coerceAtLeast(0))
+                    val i=start+((y-181f)/60f).toInt()
+                    if(i in m.entries.indices){m.selected=i;menuSelect()}
+                }else if(x in 754f..1100f&&y in 181f..601f)menuSelect()
+            };return true
+        }
         private var guideOpen=false
         private var guideTab=1
         private var guideRow=0
@@ -434,7 +515,7 @@ class UpstreamActivity : Activity() {
             listOf("Console Settings" to "settings","Themes" to "themes","System Update" to "updates","Edit Profile" to "profile"))
         fun toggleGuide(){if(guideOpen){hideGuide();return};guideOpen=true;guideTab=1;guideRow=0;guideAnim?.cancel();guideAnim=ValueAnimator.ofFloat(0f,1f).apply{duration=220;interpolator=DecelerateInterpolator();addUpdateListener{guideProgress=it.animatedValue as Float;postInvalidateOnAnimation()};start()};invalidate()}
         fun hideGuide(){guideOpen=false;guideAnim?.cancel();invalidate()}
-        fun goHome(){libMode=null;guideOpen=false;if(tab!=1)transition(1)else invalidate()}
+        fun goHome(){menus.clear();libMode=null;guideOpen=false;if(tab!=1)transition(1)else invalidate()}
         private fun guideMove(dx:Int,dy:Int){if(dx!=0){guideTab=(guideTab+dx).coerceIn(0,guideTabs.lastIndex);guideRow=0};if(dy!=0)guideRow=(guideRow+dy).coerceIn(0,guideMenus[guideTab].lastIndex);playSound("tile-hover.wav");invalidate()}
         private fun drawGuide(c:Canvas){
             paint.color=((225*guideProgress).toInt() shl 24);c.drawRect(-ox/scale,-oy/scale,(width-ox)/scale,(height-oy)/scale,paint)
@@ -483,7 +564,7 @@ class UpstreamActivity : Activity() {
         private val held=object:Runnable{
             override fun run(){if(lastAxis==0)return;axisMove(lastAxis);postDelayed(this,115)}
         }
-        private fun axisMove(axis:Int){if(guideOpen){if(abs(axis)==1)guideMove(axis,0)else guideMove(0,axis/2);return};if(libMode!=null){if(abs(axis)==1)selectLibrary(libSelected+axis)}else if(abs(axis)==1)move(axis,0)else move(0,axis/2)}
+        private fun axisMove(axis:Int){if(menuVisible){if(abs(axis)==2)menuMove(axis/2);return};if(guideOpen){if(abs(axis)==1)guideMove(axis,0)else guideMove(0,axis/2);return};if(libMode!=null){if(abs(axis)==1)selectLibrary(libSelected+axis)}else if(abs(axis)==1)move(axis,0)else move(0,axis/2)}
         override fun onGenericMotionEvent(e:MotionEvent):Boolean{
             if(e.action!=MotionEvent.ACTION_MOVE || (e.source and InputDevice.SOURCE_JOYSTICK)!=InputDevice.SOURCE_JOYSTICK)return super.onGenericMotionEvent(e)
             val hx=e.getAxisValue(MotionEvent.AXIS_HAT_X);val hy=e.getAxisValue(MotionEvent.AXIS_HAT_Y)
@@ -547,7 +628,16 @@ class UpstreamActivity : Activity() {
             footer(c,listOf(Triple("A","Launch",0xFF6CB344.toInt()),Triple("B","Back",0xFFD73A3A.toInt()),Triple("X","Change cover",0xFF277DB8.toInt()),Triple("Y","Filters / pins",0xFFE0C33C.toInt())),75f,677f)
         }
         private fun footer(c:Canvas,items:List<Triple<String,String,Int>>,left:Float,y:Float){var x=left;for((key,label,color) in items){paint.color=color;c.drawCircle(x+9,y-6,9f,paint);text(c,key,x+5,y-2,12f);text(c,label,x+24,y,15f);x+=32+paint.measureText(label)+22}}
-        private fun filterLibrary(){AlertDialog.Builder(this@UpstreamActivity).setTitle("show me").setItems(arrayOf("All games","All apps","My Pins","Recent","Manage pins")){_,i->when(i){0->library("games");1->library("apps");2->library("pins");3->library("recent");4->pins()}}.setNegativeButton("Back",null).show()}
+        private fun filterLibrary(){
+            openMenu("Show Me","library",listOf(
+                item("All games","Browse installed Android games."){external{library("games")}},
+                item("Xbox 360 discs","Open your local virtual disc collection."){external{emulator()}},
+                item("All apps","Browse installed applications."){external{library("apps")}},
+                item("My Pins","View pinned items."){external{library("pins")}},
+                item("Recent","Return to recently opened applications."){external{library("recent")}},
+                item("Manage pins","Choose which applications appear in My Pins."){external{pins()}}
+            ))
+        }
         private fun fallback(c:Canvas,r:RectF,label:String){paint.color=Color.WHITE;paint.strokeWidth=4f;paint.style=Paint.Style.STROKE;val x=r.centerX();val y=r.centerY()-12;when{label.contains("recent",true)->{c.drawCircle(x,y,18f,paint);c.drawLine(x,y,x,y-11,paint);c.drawLine(x,y,x+9,y,paint)};label.contains("pins",true)->{c.drawRect(x-12,y-20,x+12,y+3,paint);c.drawLine(x,y+3,x,y+20,paint)};else->{c.drawRoundRect(x-22,y-13,x+22,y+13,5f,5f,paint);c.drawLine(x-12,y-6,x-12,y+6,paint);c.drawLine(x-18,y,x-6,y,paint);c.drawCircle(x+12,y,3f,paint)}};paint.style=Paint.Style.FILL}
         private val layoutY=146f
         init{isFocusable=true;isFocusableInTouchMode=true;requestFocus()}
@@ -648,6 +738,7 @@ class UpstreamActivity : Activity() {
                 }
                 if(elapsed<1830){val t=ease((elapsed-1310)/520f);val k=.965f+.035f*t;c.translate(0f,18f*(1-t));c.scale(k,k,640f,360f);postInvalidateOnAnimation()}else loadingAt=0
             }
+            if(menuVisible){drawMenu(c);c.restore();return}
             if(libMode!=null){drawLibrary(c);if(guideOpen)drawGuide(c);c.restore();return}
             for(i in 0 until headers.length()){
                 val h=headers.getJSONObject(i)
@@ -715,6 +806,18 @@ class UpstreamActivity : Activity() {
             if(next!=null){selected=next.first;animateFocus();playSound("tile-hover.wav")}else if(dx!=0)switchTab(dx)
         }
         override fun onKeyDown(keyCode:Int,event:KeyEvent):Boolean{
+            if(menuVisible){
+                when(keyCode){
+                    KeyEvent.KEYCODE_DPAD_UP->menuMove(-1)
+                    KeyEvent.KEYCODE_DPAD_DOWN->menuMove(1)
+                    KeyEvent.KEYCODE_BUTTON_L1->menuMove(-7)
+                    KeyEvent.KEYCODE_BUTTON_R1->menuMove(7)
+                    KeyEvent.KEYCODE_BUTTON_A,KeyEvent.KEYCODE_ENTER,KeyEvent.KEYCODE_DPAD_CENTER->if(event.repeatCount==0)menuSelect()
+                    KeyEvent.KEYCODE_BUTTON_B,KeyEvent.KEYCODE_BACK,KeyEvent.KEYCODE_ESCAPE->if(event.repeatCount==0)backMenu()
+                    KeyEvent.KEYCODE_BUTTON_MODE,KeyEvent.KEYCODE_BUTTON_START,KeyEvent.KEYCODE_BUTTON_Y->{closeMenus();toggleGuide()}
+                    else->return true
+                };return true
+            }
             if(guideOpen){
                 when(keyCode){
                     KeyEvent.KEYCODE_DPAD_LEFT,KeyEvent.KEYCODE_BUTTON_L1->guideMove(-1,0)
@@ -758,6 +861,7 @@ class UpstreamActivity : Activity() {
         }
         override fun onTouchEvent(e:MotionEvent):Boolean{
             val x=(e.x-ox)/scale;val y=(e.y-oy)/scale
+            if(menuVisible)return menuTouch(e,x,y)
             if(guideOpen){if(e.action==MotionEvent.ACTION_UP){when{y in 204f..519f && x in 314f..420f->guideMove(-1,0);y in 204f..519f && x in 910f..1008f->guideMove(1,0);y in 204f..519f&&x in 420f..910f->{val i=((y-204f)/42f).toInt();guideMenus[guideTab].getOrNull(i)?.let{guideAction(it.second)}};else->hideGuide()}};return true}
             if(e.action==MotionEvent.ACTION_DOWN){downX=x;downY=y;libStartScroll=libScroll;scrollAnim?.cancel();if(libMode==null&&outgoingTab>=0){animation?.cancel();outgoingTab=-1;tabProgress=1f};return true}
             if(libMode!=null){

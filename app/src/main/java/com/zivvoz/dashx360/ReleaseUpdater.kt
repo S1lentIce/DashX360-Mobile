@@ -130,7 +130,7 @@ class ReleaseUpdater(private val activity:Activity) {
                     selected=update;openPanel()
                     if(update.signer !in installed){mismatch(update);return@ui}
                     notes?.text=update.notes
-                    state("Version "+update.name+" is available"+if(update.preview)" (preview)." else ".","Download & install",{download(update)})
+                    state("Version "+update.name+" is available"+(if(update.preview) " (preview)." else "."),"Download & install",{download(update)})
                 }
             }catch(e:Exception){android.util.Log.w("DashX360Update","Update check failed",e);if(manual&&!cancelled.get())ui{state("Could not check for updates. Check your connection.","Retry",{check(true)})}}
             finally{if(!cancelled.get())prefs.edit().putLong("last",now).apply();busy.set(false)}
@@ -185,7 +185,7 @@ class ReleaseUpdater(private val activity:Activity) {
                             val pct=if(total>0)(downloaded*100/total).toInt().coerceIn(0,100)else -1
                             if(pct!=last||(total<=0&&downloaded-lastUnknown>=1024*1024)){
                                 last=pct;lastUnknown=downloaded;val size=android.text.format.Formatter.formatFileSize(activity,downloaded)
-                                ui{if(!cancelled.get()){detail?.text="Downloading "+update.name+" • "+size+(if(pct>=0)" • $pct%"else "");progress?.isIndeterminate=pct<0;if(pct>=0)progress?.progress=pct}}
+                                ui{if(!cancelled.get()){detail?.text="Downloading "+update.name+" • "+size+(if(pct>=0)" • $pct%" else "");progress?.isIndeterminate=pct<0;if(pct>=0)progress?.progress=pct}}
                             }
                         }}}
                         if(total>0)require(downloaded==total){"Incomplete download"}
