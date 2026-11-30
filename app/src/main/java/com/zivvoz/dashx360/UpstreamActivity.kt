@@ -374,8 +374,28 @@ class UpstreamActivity : Activity() {
     private fun profile(){startActivity(Intent(this,PlayerCenterActivity::class.java).putExtra("page","profile"))}
     private fun gamerScore():Int = awards.score()
     private fun friends(){
-        val entries=mutableListOf(item("Add local contact","Save a gamertag in your offline contacts."){metroInput("Add contact","Gamertag"){value->if(value.isNotBlank()){prefs.edit().putString("localFriends",JSONArray((readList("localFriends")+value.take(48)).distinct()).toString()).apply();scene.backMenu();friends()}}})
-        entries.addAll(readList("localFriends").map{contact->item(contact,"Local contact. Xbox network presence is not connected.",{"Local"}){scene.openMenu(contact,"friends",listOf(item("Remove contact","Remove this gamertag from the local list."){scene.openMenu("Remove contact?","friends",listOf(item("Keep contact","Return without deleting."){scene.backMenu()},item("Remove","Delete only this local contact."){prefs.edit().putString("localFriends",JSONArray(readList("localFriends").filter{it!=contact}).toString()).apply();scene.backMenu();scene.backMenu();scene.backMenu();friends()}))}))}})
+        val entries=mutableListOf<MenuEntry>()
+        entries.add(item("Add local contact","Save a gamertag in your offline contacts."){
+            metroInput("Add contact","Gamertag"){value->
+                if(value.isNotBlank()){
+                    prefs.edit().putString("localFriends",JSONArray((readList("localFriends")+value.take(48)).distinct()).toString()).apply()
+                    scene.backMenu();friends()
+                }
+            }
+        })
+        readList("localFriends").forEach{contact->
+            entries.add(item(contact,"Local contact. Xbox network presence is not connected.",{"Local"}){
+                val remove=item("Remove contact","Remove this gamertag from the local list."){
+                    val keep=item("Keep contact","Return without deleting."){scene.backMenu()}
+                    val confirm=item("Remove","Delete only this local contact."){
+                        prefs.edit().putString("localFriends",JSONArray(readList("localFriends").filter{it!=contact}).toString()).apply()
+                        scene.backMenu();scene.backMenu();scene.backMenu();friends()
+                    }
+                    scene.openMenu("Remove contact?","friends",listOf(keep,confirm))
+                }
+                scene.openMenu(contact,"friends",listOf(remove))
+            })
+        }
         scene.openMenu("Friends","local contacts",entries)
     }
     private fun guide(){scene.toggleGuide()}
