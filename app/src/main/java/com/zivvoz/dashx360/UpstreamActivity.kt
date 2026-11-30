@@ -341,36 +341,42 @@ class UpstreamActivity : Activity() {
         scene.openLibrary(mode,list)
     }
     private fun pins(){
-        val all=installed(); val selected=readList("pins").toMutableSet()
-        AlertDialog.Builder(this).setTitle("My Pins")
-            .setMultiChoiceItems(all.map{it.name}.toTypedArray(),BooleanArray(all.size){all[it].pkg in selected}){_,i,b->
-                if(b) selected.add(all[i].pkg) else selected.remove(all[i].pkg)
-            }.setPositiveButton("Save"){_,_->prefs.edit().putString("pins",JSONArray(selected.toList()).toString()).apply()}
-            .setNegativeButton("Cancel",null).show()
+        val all=installed()
+        val entries=all.map{app->item(app.name,"Toggle whether this application appears in My Pins.",{if(app.pkg in readList("pins"))"Pinned" else ""}){
+            val current=readList("pins").toMutableSet()
+            if(!current.add(app.pkg))current.remove(app.pkg)
+            prefs.edit().putString("pins",JSONArray(current.toList()).toString()).apply()
+            announceUnlocked(awards.refreshLegacy());scene.invalidate()
+        }}
+        scene.openMenu("My Pins","select your favorites",entries.ifEmpty{listOf(item("Back","No launchable apps found."){scene.backMenu()})})
+    }
+    private fun metroInput(title:String,hint:String,initial:String="",onSave:(String)->Unit){
+        val field=EditText(this).apply{setSingleLine(true);this.hint=hint;setText(initial);setTextColor(Color.WHITE);setHintTextColor(0xFFCCCCCC.toInt());setPadding(20,12,20,12)}
+        val container=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(24,18,24,18);setBackgroundColor(0xFF3C4143.toInt())}
+        val heading=TextView(this).apply{text=title;textSize=25f;setTextColor(Color.WHITE);typeface=Typeface.create("sans-serif-light",Typeface.NORMAL)}
+        container.addView(heading);container.addView(field,LinearLayout.LayoutParams(-1,-2))
+        val row=LinearLayout(this)
+        val dlg=AlertDialog.Builder(this).setView(container).create()
+        fun button(label:String,action:()->Unit){row.addView(android.widget.Button(this).apply{text=label;isAllCaps=false;setTextColor(Color.WHITE);backgroundTintList=android.content.res.ColorStateList.valueOf(0xFF028D02.toInt());setOnClickListener{action()}},LinearLayout.LayoutParams(0,-2,1f))}
+        button("OK"){val value=field.text.toString().trim();dlg.dismiss();onSave(value)}
+        button("Back"){dlg.dismiss()}
+        container.addView(row)
+        dlg.show()
+        field.requestFocus()
     }
     private fun search(){
-        val edit=EditText(this)
-        AlertDialog.Builder(this).setTitle("Search installed apps").setView(edit).setPositiveButton("Search"){_,_->
-            val found=installed().filter{it.name.contains(edit.text.toString(),true)}
-            AlertDialog.Builder(this).setTitle("Search results").setItems(found.map{it.name}.toTypedArray()){_,i->launch(found[i].pkg)}
-                .setNegativeButton("Back",null).show()
-        }.setNegativeButton("Cancel",null).show()
+        metroInput("Search","Search installed apps"){query->
+            val found=installed().filter{it.name.contains(query,true)}
+            val entries=found.map{app->item(app.name,if(app.game)"Android game" else "Android application"){external{launch(app.pkg)}}}
+            scene.openMenu("Search results",query.ifBlank{"all applications"},entries.ifEmpty{listOf(item("Search again","No matching apps were found."){scene.backMenu();search()})})
+        }
     }
     private fun profile(){startActivity(Intent(this,PlayerCenterActivity::class.java).putExtra("page","profile"))}
     private fun gamerScore():Int = awards.score()
     private fun friends(){
-        val contacts=readList("localFriends")
-        val rows=contacts+listOf("Add local contact")
-        AlertDialog.Builder(this).setTitle("Friends — local contacts").setItems(rows.toTypedArray()){_,i->
-            if(i==contacts.size){
-                val field=EditText(this).apply{hint="Gamertag";setSingleLine(true)}
-                AlertDialog.Builder(this).setTitle("Add contact").setView(field).setPositiveButton("Save"){_,_->
-                    val value=field.text.toString().trim().take(48)
-                    if(value.isNotBlank())prefs.edit().putString("localFriends",JSONArray((contacts+value).distinct()).toString()).apply()
-                }.setNegativeButton("Cancel",null).show()
-            }else AlertDialog.Builder(this).setTitle(contacts[i]).setMessage("Local contact. Online presence is not connected.")
-                .setPositiveButton("Back",null).setNeutralButton("Remove"){_,_->prefs.edit().putString("localFriends",JSONArray(contacts.filterIndexed{j,_->j!=i}).toString()).apply()}.show()
-        }.setNegativeButton("Back",null).show()
+        val entries=mutableListOf(item("Add local contact","Save a gamertag in your offline contacts."){metroInput("Add contact","Gamertag"){value->if(value.isNotBlank()){prefs.edit().putString("localFriends",JSONArray((readList("localFriends")+value.take(48)).distinct()).toString()).apply();scene.backMenu();friends()}}})
+        entries.addAll(readList("localFriends").map{contact->item(contact,"Local contact. Xbox network presence is not connected.",{"Local"}){scene.openMenu(contact,"friends",listOf(item("Remove contact","Remove this gamertag from the local list."){scene.openMenu("Remove contact?","friends",listOf(item("Keep contact","Return without deleting."){scene.backMenu()},item("Remove","Delete only this local contact."){prefs.edit().putString("localFriends",JSONArray(readList("localFriends").filter{it!=contact}).toString()).apply();scene.backMenu();scene.backMenu();scene.backMenu();friends()}))}))}})
+        scene.openMenu("Friends","local contacts",entries)
     }
     private fun guide(){scene.toggleGuide()}
     private fun guideAction(key:String){
@@ -390,7 +396,7 @@ class UpstreamActivity : Activity() {
             "settings"->consoleSettings()
             "themes"->themeMenu()
             "updates"->updater.check(true)
-            "messages","party","signin"->AlertDialog.Builder(this).setTitle("Xbox services").setMessage("Official Xbox account, messages and party are not connected to this local dashboard. Open the official Xbox service to use your account.").setPositiveButton("Xbox"){_,_->openUrl("https://www.xbox.com/pt-BR/")}.setNegativeButton("Back",null).show()
+            "messages","party","signin"->scene.openMenu(when(key){"messages"->"Messages";"party"->"Party";else->"Sign In / Out"},"Xbox services",listOf(item("Xbox network","Official account, messages and party are not connected to the local dashboard.",{"Offline"}){external{openUrl("https://www.xbox.com/pt-BR/")}},item("Back","Return to dashboard."){scene.backMenu()}))
         }
     }
     private fun action(id:String){
@@ -472,8 +478,11 @@ class UpstreamActivity : Activity() {
                 val entry=m.entries[i];val y=top+(i-start)*row
                 paint.color=if(i==m.selected)0xFF028D02.toInt() else 0xFFE0E5E5.toInt();c.drawRect(left,y,right,y+row-2,paint)
                 val fg=if(i==m.selected)Color.WHITE else 0xFF363C3D.toInt()
-                text(c,entry.label,left+20,y+37,25f,fg)
                 val v=runCatching{entry.value()}.getOrDefault("")
+                paint.textSize=19f;paint.typeface=typeface;val valueWidth=if(v.isEmpty())0f else paint.measureText(v)+20f
+                paint.textSize=25f;val available=right-left-56f-valueWidth
+                val label=if(paint.measureText(entry.label)<=available)entry.label else entry.label.take(paint.breakText(entry.label,true,(available-25f).coerceAtLeast(20f),null))+"…"
+                text(c,label,left+20,y+37,25f,fg)
                 if(v.isNotEmpty()){paint.textSize=19f;val tw=paint.measureText(v);text(c,v,right-22-tw,y+37,19f,fg)}
             }
             if(m.entries.size>7){

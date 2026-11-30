@@ -50,3 +50,5 @@ The Metro-inspired update panel checks GitHub releases, displays the available v
 
 ## v0.6.3 — Metro menus and updater build fix
 Fixes the Kotlin literal syntax failure in v0.6.2's progress text. Console settings, display, themes, original resources and the dashboard library filter now use a custom full-screen Metro scene with green selection, side descriptions, a scrollable seven-row window, controller/analog/touch navigation and a back stack. Android permission, file picker and other platform-required screens remain native. Other legacy dialogs (e.g. text entry, local contacts, pin management and native session guide) have not all been migrated. Permanent signing and device verification remain required.
+
+Additional Metro menu migration: pin management, search results, local contacts, and offline Xbox service screens. Text entry uses a custom styled panel with the Android keyboard; system permission and document picker remain native. Pin changes persist immediately.
