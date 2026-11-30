@@ -162,7 +162,7 @@ class UpstreamActivity : Activity() {
         }.setNegativeButton("Cancel",null).show()
     }
     private fun profile(){
-        val edit=EditText(this).apply{setText(prefs.getString("gamertag","Player One"));singleLine=true}
+        val edit=EditText(this).apply{setText(prefs.getString("gamertag","Player One"));setSingleLine(true)}
         AlertDialog.Builder(this).setTitle("Local profile").setView(edit).setPositiveButton("Save"){_,_->
             prefs.edit().putString("gamertag",edit.text.toString().take(32)).apply();scene.invalidate()
         }.setNegativeButton("Back",null).show()
@@ -191,7 +191,6 @@ class UpstreamActivity : Activity() {
         private val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private val headers=data.getJSONArray("headers")
         private val tabs=data.getJSONObject("tabs")
-        private val cache=android.util.LruCache<String,Bitmap>(24*1024*1024)
         private val bitmaps=object:android.util.LruCache<String,Bitmap>(24*1024*1024){
             override fun sizeOf(key:String,value:Bitmap)=value.allocationByteCount
         }
