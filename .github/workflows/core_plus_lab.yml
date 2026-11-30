@@ -1,0 +1,65 @@
+name: Xendroid Plus compatibility lab
+on:
+  push:
+    branches: [lab/xendroid-plus]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      XENDROID_NINJA_JOBS: '2'
+      XENDROID_THINLTO_JOBS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools"
+          log-accepted-android-sdk-licenses: false
+      - name: Fetch pinned candidate
+        run: |
+          git init "$RUNNER_TEMP/plus"
+          git -C "$RUNNER_TEMP/plus" fetch --depth=1 https://github.com/phforner0/Xendroid-Plus.git 37d0c53f1cc7ceb179086403027a1e7b0635248c
+          git -C "$RUNNER_TEMP/plus" checkout --detach FETCH_HEAD
+          git -C "$RUNNER_TEMP/plus" submodule update --init --recursive --depth=1
+          git -C "$RUNNER_TEMP/plus" rev-parse HEAD
+      - name: Native SDK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build python3 glslang-tools spirv-tools
+          sdkmanager "platforms;android-35" "ndk;29.0.14206865" "cmake;3.30.3"
+      - name: Compile candidate AAR
+        run: |
+          cd "$RUNNER_TEMP/plus"
+          printf 'sdk.dir=%s\ncmake.dir=%s/cmake/3.30.3\n' "$ANDROID_HOME" "$ANDROID_HOME" > local.properties
+          chmod +x gradlew
+          ./gradlew :emulator-core:assembleRelease --no-daemon --max-workers=2
+      - name: Validate JNI and configuration contract
+        run: |
+          mkdir -p app/libs
+          cp "$RUNNER_TEMP/plus/emulator-core/build/outputs/aar/emulator-core-release.aar" app/libs/xendroid-core.aar
+          python3 tools/check_core_contract.py app/libs/xendroid-core.aar
+      - name: Prepare dashboard
+        run: |
+          git init "$RUNNER_TEMP/dashx360-upstream"
+          git -C "$RUNNER_TEMP/dashx360-upstream" fetch --depth=1 https://github.com/ZivvoZ/dashx360.git 7d92705cf2131e6159120cfa5ae10736ddfabf68
+          git -C "$RUNNER_TEMP/dashx360-upstream" checkout --detach FETCH_HEAD
+          python3 tools/import_upstream.py "$RUNNER_TEMP/dashx360-upstream" app/src/main/assets/upstream/metro.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Compile integrated candidate privately on runner
+        run: |
+          gradle assembleDebug --no-daemon --stacktrace
+          unzip -l app/build/outputs/apk/debug/*.apk | grep 'lib/arm64-v8a/libe.so'
+      # Intentionally no release or APK artifact until distribution license review.
