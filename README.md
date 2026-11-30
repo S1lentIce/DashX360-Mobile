@@ -54,3 +54,7 @@ Choose Import ZIP on first launch to import graphics into private app storage.
 
 This is a source-backed first stage, **not a completed authentic port**.
 Visual comparison on a real Android device and successful CI are required.
+
+## Stage 2 — Android visual parity work
+
+The app can now download the pinned source archive directly from upstream on explicit user request, or import a local ZIP. Boot video, original sound files and graphics are stored privately on the device. Nothing is redistributed in this update. Startup uses the original video followed by a native adaptation of the XAML loading ring. The Metro library uses the original 188×327 cover-card geometry with scrolling, local installed apps, filters and user-selected cover images. Focus scaling follows the original 1.07/160ms template. Library entrance and tab movement are native approximations. No online achievement or Xbox LIVE integration is claimed. Build and on-device parity remain to be checked.

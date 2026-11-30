@@ -6,6 +6,7 @@ import json
 import re
 from pathlib import Path
 import xml.etree.ElementTree as ET
+import urllib.parse
 
 PIN = "7d92705cf2131e6159120cfa5ae10736ddfabf68"
 TABS = ("Bing", "Home", "Social", "Media", "Games", "Music", "Apps", "Settings")
@@ -35,7 +36,7 @@ def title(value):
 
 def asset(value):
     m = re.search(r"Assets/[^,|}]+\.(?:png|jpg|jpeg|webp|bmp)", value, re.I)
-    return m.group(0) if m else ""
+    return urllib.parse.unquote(m.group(0)) if m else ""
 
 def margin(e):
     try:
