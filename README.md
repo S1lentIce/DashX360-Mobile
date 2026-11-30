@@ -44,3 +44,6 @@ Automatic Xbox 360 box art uses the public xenia-manager/x360db catalog, local c
 
 ## v0.6.1
 Adds bounded XEX2 Title ID parsing, matched catalog publisher/developer/release data, touch analog sticks and per-disc touch/FPS preferences. ISO/ZAR Title IDs still rely on title or filename; no native runtime or official Xbox account verification claimed. Configurable graphics, cloud streaming playback, and complete original interface parity remain pending.
+
+## v0.6.2 — In-app System Update
+The Metro-inspired update panel checks GitHub releases, displays the available version and notes, downloads privately with byte/percentage progress, supports cancellation and retry, verifies SHA-256/package/version/signing certificate, reuses a verified cached APK, and launches Android's installer directly. No browser or GitHub page is opened. Android may require a one-time unknown-source permission and confirmation; replacing the app restarts its process. Mismatched signing certificates cannot be migrated in place; the owner must configure the permanent release key via tools/setup-signing.ps1. No automatic uninstall or signature bypass.

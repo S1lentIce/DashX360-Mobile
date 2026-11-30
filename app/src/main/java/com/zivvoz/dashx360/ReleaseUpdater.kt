@@ -1,66 +1,106 @@
 package com.zivvoz.dashx360
+
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import android.widget.Toast
+import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
 import androidx.core.content.FileProvider
 import org.json.JSONObject
 import org.json.JSONArray
 import java.io.File
 import java.net.URL
+import java.net.HttpURLConnection
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
+/** In-app system updater. Android still owns installation and signature enforcement. */
 class ReleaseUpdater(private val activity:Activity) {
     private val worker=Executors.newSingleThreadExecutor()
     private val busy=AtomicBoolean(false)
     private val prefs=activity.getSharedPreferences("updater",0)
     private val api="https://api.github.com/repos/S1lentIce/DashX360-Mobile/releases?per_page=30"
-    private var pendingInstall:File?=null
-    private data class Update(val code:Long,val name:String,val url:String,val hash:String,val signer:String,val preview:Boolean)
     private val prefix="https://github.com/S1lentIce/DashX360-Mobile/releases/download/"
+    private val directory by lazy{File(activity.cacheDir,"updates").apply{mkdirs()}}
+    private val apk by lazy{File(directory,"DashX360.apk")}
+    private data class Update(val code:Long,val name:String,val url:String,val hash:String,val signer:String,val preview:Boolean,val notes:String)
+    private var selected:Update?=null
+    private var pendingPermission=false
+    private var dialog:AlertDialog?=null
+    private var detail:TextView?=null
+    private var progress:ProgressBar?=null
+    private var action:Button?=null
+    private var secondary:Button?=null
+    private var notes:TextView?=null
+    private val cancelled=AtomicBoolean(false)
     private fun ui(block:()->Unit){activity.runOnUiThread{if(!activity.isFinishing&&!activity.isDestroyed)block()}}
-    private fun toast(s:String)=ui{Toast.makeText(activity,s,Toast.LENGTH_LONG).show()}
-    private fun conn(url:String)=URL(url).openConnection().apply{connectTimeout=15000;readTimeout=30000;setRequestProperty("User-Agent","DashX360-Mobile")}
-    private fun json(url:String):JSONObject=conn(url).getInputStream().bufferedReader().use{JSONObject(it.readText())}
+    private fun dp(n:Int)=(n*activity.resources.displayMetrics.density).toInt()
+    private fun conn(url:String):HttpURLConnection=(URL(url).openConnection() as HttpURLConnection).apply{connectTimeout=15000;readTimeout=30000;setRequestProperty("User-Agent","DashX360-Mobile");setRequestProperty("Accept","application/json, application/octet-stream, */*")}
+    private fun jsonText(url:String,limit:Int):String{
+        val c=conn(url)
+        try{return c.inputStream.use{input->val out=java.io.ByteArrayOutputStream();val buf=ByteArray(8192);while(true){val n=input.read(buf);if(n<0)break;require(out.size()+n<=limit);out.write(buf,0,n)};out.toString("UTF-8")}}finally{c.disconnect()}
+    }
     @Suppress("DEPRECATION")
     private fun version():Long=activity.packageManager.getPackageInfo(activity.packageName,0).let{if(Build.VERSION.SDK_INT>=28)it.longVersionCode else it.versionCode.toLong()}
-    fun close(){worker.shutdownNow()}
-    private fun migration(name:String){
-        ui{AlertDialog.Builder(activity).setTitle("System Update • "+name).setMessage("A newer release is available, but its signing certificate differs. Android cannot install it over this copy. Back up your data before migrating to a permanently signed APK.").setPositiveButton("Releases"){_,_->activity.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/S1lentIce/DashX360-Mobile/releases")))}.setNegativeButton("Later",null).show()}
-    }
-    fun resumeInstaller(){
-        val file=pendingInstall?:return
-        if(Build.VERSION.SDK_INT<26||activity.packageManager.canRequestPackageInstalls()){pendingInstall=null;install(file)}
-    }
-    private fun install(file:File){
-        if(!file.isFile){toast("Update file missing");return}
-        if(Build.VERSION.SDK_INT>=26&&!activity.packageManager.canRequestPackageInstalls()){
-            pendingInstall=file
-            AlertDialog.Builder(activity).setTitle("System Update").setMessage("Allow installation from DashX360. Android will still ask for confirmation.").setPositiveButton("Settings"){_,_->activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+activity.packageName)))}.setNegativeButton("Cancel"){_,_->pendingInstall=null}.show()
-        }else{
-            val uri=FileProvider.getUriForFile(activity,activity.packageName+".updates",file)
-            runCatching{activity.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))}.onFailure{toast("Unable to open Android installer")}
+    private fun versionName()=activity.packageManager.getPackageInfo(activity.packageName,0).versionName?:"Unknown"
+    fun close(){cancelled.set(true);worker.shutdownNow();dialog?.dismiss();dialog=null}
+    private fun openPanel(){
+        if(dialog?.isShowing==true)return
+        val content=LinearLayout(activity).apply{
+            orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(14),dp(20),dp(14))
+            background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0xFF3C4143.toInt(),0xFF666B6D.toInt()))
         }
+        fun label(value:String,size:Float)=TextView(activity).apply{text=value;textSize=size;setTextColor(Color.WHITE);typeface=Typeface.create("sans-serif-light",Typeface.NORMAL)}
+        content.addView(label("system update",28f))
+        content.addView(label("Installed version: "+versionName(),16f))
+        detail=label("Checking for updates…",18f).also{content.addView(it,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(12)})}
+        progress=ProgressBar(activity,null,android.R.attr.progressBarStyleHorizontal).apply{max=100;isIndeterminate=true;visibility=View.GONE}.also{content.addView(it,LinearLayout.LayoutParams(-1,dp(18)).apply{topMargin=dp(8)})}
+        notes=label("",13f).apply{maxLines=4}.also{content.addView(it)}
+        val row=LinearLayout(activity).apply{orientation=LinearLayout.HORIZONTAL}
+        fun button(title:String)=Button(activity).apply{isAllCaps=false;text=title;setTextColor(Color.WHITE);setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFF028D02.toInt()))}
+        action=button("Check again").also{row.addView(it,LinearLayout.LayoutParams(0,-2,1f))}
+        secondary=button("Back").also{row.addView(it,LinearLayout.LayoutParams(0,-2,1f).apply{leftMargin=dp(8)})}
+        content.addView(row,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(12)})
+        dialog=AlertDialog.Builder(activity).setView(content).setCancelable(false).create().also{it.show()}
+        dialog?.window?.setLayout((activity.resources.displayMetrics.widthPixels*.72f).toInt().coerceAtLeast(dp(300)),-2)
+    }
+    private fun state(message:String,primary:String?,run:(()->Unit)?=null,showProgress:Boolean=false,percent:Int=-1,back:String="Back",backRun:(()->Unit)?=null){
+        openPanel()
+        detail?.text=message
+        progress?.apply{visibility=if(showProgress)View.VISIBLE else View.GONE;isIndeterminate=percent<0;if(percent>=0)progress=percent.coerceIn(0,100)}
+        action?.apply{visibility=if(primary==null)View.GONE else View.VISIBLE;text=primary?:"";setOnClickListener{run?.invoke()}}
+        secondary?.apply{text=back;setOnClickListener{if(backRun!=null)backRun()else{pendingPermission=false;dialog?.dismiss()}}}
+    }
+    private fun checking(){notes?.text="";state("Checking GitHub releases…",null,showProgress=true,back="Cancel",backRun={cancelled.set(true);dialog?.dismiss()})}
+    private fun mismatch(update:Update){
+        notes?.text=""
+        state("Version "+update.name+" is available, but this installation has a different signing certificate. Android cannot replace it safely. A permanently signed APK must be installed once. Back up your data before migration. No browser will be opened.","Check again",{check(true)})
     }
     private fun candidates():List<Update>{
-        val releases=JSONArray(conn(api).getInputStream().bufferedReader().use{it.readText()})
+        val releases=JSONArray(jsonText(api,4*1024*1024))
         val updates=mutableListOf<Update>()
         for(i in 0 until releases.length()){
-            val r=releases.getJSONObject(i);if(r.optBoolean("draft"))continue
+            if(cancelled.get())break
+            val r=releases.optJSONObject(i)?:continue;if(r.optBoolean("draft"))continue
             val assets=r.optJSONArray("assets")?:continue
-            val list=(0 until assets.length()).map{assets.getJSONObject(it)}
+            val list=(0 until assets.length()).mapNotNull{assets.optJSONObject(it)}
             val meta=list.firstOrNull{it.optString("name")=="update.json"}?:continue
             val url=meta.optString("browser_download_url");if(!url.startsWith(prefix))continue
             runCatching{
-                val m=json(url);val apk=m.getString("url");val hash=m.getString("sha256").lowercase();val signer=m.optString("signerSha256").replace(":","").lowercase()
-                require(apk.startsWith(prefix)&&hash.matches(Regex("[0-9a-f]{64}"))&&list.any{it.optString("browser_download_url")==apk&&it.optString("name") in listOf("DashX360.apk","DashX360-preview.apk")})
-                Update(m.getLong("versionCode"),m.getString("versionName"),apk,hash,signer,r.optBoolean("prerelease"))
+                val m=JSONObject(jsonText(url,65536));val download=m.getString("url");val hash=m.getString("sha256").lowercase();val signer=m.optString("signerSha256").replace(":","").lowercase()
+                require(download.startsWith(prefix)&&hash.matches(Regex("[0-9a-f]{64}"))&&signer.matches(Regex("[0-9a-f]{64}"))&&list.any{it.optString("browser_download_url")==download&&it.optString("name") in listOf("DashX360.apk","DashX360-preview.apk")})
+                Update(m.getLong("versionCode"),m.getString("versionName"),download,hash,signer,r.optBoolean("prerelease"),r.optString("body").take(600))
             }.getOrNull()?.let{updates.add(it)}
         }
         return updates.sortedWith(compareByDescending<Update>{it.code}.thenBy{it.preview})
@@ -68,22 +108,32 @@ class ReleaseUpdater(private val activity:Activity) {
     fun check(manual:Boolean){
         if(worker.isShutdown||!busy.compareAndSet(false,true))return
         val now=System.currentTimeMillis()
-        if(!manual&&(pendingInstall!=null||now-prefs.getLong("last",0)<900000L)){busy.set(false);return}
-        prefs.edit().putLong("last",now).apply()
+        if(!manual&&(dialog?.isShowing==true||pendingPermission||now-prefs.getLong("last",0)<900000L)){busy.set(false);return}
+        cancelled.set(false)
+        if(manual)checking()
         worker.execute{
             try{
                 val all=candidates()
+                if(cancelled.get())return@execute
                 val current=version()
                 val latest=all.firstOrNull{it.code>current}
-                if(latest==null){if(manual)toast(if(all.isEmpty())"No release with update metadata yet" else "You are up to date");return@execute}
+                if(latest==null){
+                    if(manual)ui{state(if(all.isEmpty())"No releases with verified update metadata were found." else "Your DashX360 is up to date.","Check again",{check(true)})}
+                    return@execute
+                }
                 val installed=signatures(null)
-                val update=all.firstOrNull{it.code>current&&it.signer.isNotBlank()&&it.signer in installed}?:latest
+                val update=all.firstOrNull{it.code>current&&it.signer in installed}?:latest
                 if(!manual&&prefs.getLong("notified_code",-1)==update.code)return@execute
                 prefs.edit().putLong("notified_code",update.code).apply()
-                if(update.signer.isNotBlank()&&update.signer !in installed){migration(update.name);return@execute}
-                ui{AlertDialog.Builder(activity).setTitle("System Update • "+update.name).setMessage("A new "+(if(update.preview)"preview" else "release")+" is available. Download and install?").setPositiveButton("Download"){_,_->download(update.url,update.hash,update.code)}.setNegativeButton("Later",null).show()}
-            }catch(e:Exception){android.util.Log.w("DashX360Update","Update check failed",e);if(manual)toast("Unable to check for updates. Check connection.")}
-            finally{busy.set(false)}
+                ui{
+                    if(cancelled.get())return@ui
+                    selected=update;openPanel()
+                    if(update.signer !in installed){mismatch(update);return@ui}
+                    notes?.text=update.notes
+                    state("Version "+update.name+" is available"+if(update.preview)" (preview)." else ".","Download & install",{download(update)})
+                }
+            }catch(e:Exception){android.util.Log.w("DashX360Update","Update check failed",e);if(manual&&!cancelled.get())ui{state("Could not check for updates. Check your connection.","Retry",{check(true)})}}
+            finally{if(!cancelled.get())prefs.edit().putLong("last",now).apply();busy.set(false)}
         }
     }
     @Suppress("DEPRECATION")
@@ -95,25 +145,79 @@ class ReleaseUpdater(private val activity:Activity) {
         val sig=if(Build.VERSION.SDK_INT>=28)info.signingInfo?.apkContentsSigners else info.signatures
         return sig?.map{MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).joinToString(""){b->"%02x".format(b)}}?.toSet()?:emptySet()
     }
+    private fun digest(file:File):String{
+        val md=MessageDigest.getInstance("SHA-256")
+        file.inputStream().use{input->val buf=ByteArray(65536);while(true){if(cancelled.get())error("Cancelled");val n=input.read(buf);if(n<0)break;md.update(buf,0,n)}}
+        return md.digest().joinToString(""){"%02x".format(it)}
+    }
     @Suppress("DEPRECATION")
-    private fun download(url:String,hash:String,code:Long){
+    private fun verify(file:File,update:Update){
+        require(file.length() in 1..(512L*1024*1024))
+        require(digest(file)==update.hash){"Checksum mismatch"}
+        val info=activity.packageManager.getPackageArchiveInfo(file.absolutePath,0)?:error("Invalid APK")
+        val code=if(Build.VERSION.SDK_INT>=28)info.longVersionCode else info.versionCode.toLong()
+        require(info.packageName==activity.packageName&&code==update.code&&code>version()){"Package or version mismatch"}
+        val installed=signatures(null)
+        require(installed.isNotEmpty()&&update.signer in installed&&installed==signatures(file.absolutePath)){"Signing certificate mismatch"}
+    }
+    private fun download(update:Update){
         if(worker.isShutdown||!busy.compareAndSet(false,true))return
-        toast("Downloading update…")
+        cancelled.set(false)
+        state("Preparing update "+update.name+"…",null,showProgress=true,back="Cancel",backRun={cancelled.set(true);detail?.text="Cancelling…"})
         worker.execute{
-            val dir=File(activity.cacheDir,"updates").apply{mkdirs()}
-            val file=File(dir,"DashX360.apk");val tmp=File(dir,"download.tmp.apk")
+            val tmp=File(directory,"download.tmp.apk")
             try{
-                val md=MessageDigest.getInstance("SHA-256")
-                conn(url).getInputStream().use{input->tmp.outputStream().use{out->val buf=ByteArray(65536);var count=0L;while(true){val n=input.read(buf);if(n<0)break;count+=n;require(count<=250L*1024*1024);md.update(buf,0,n);out.write(buf,0,n)}}}
-                require(md.digest().joinToString(""){"%02x".format(it)}==hash)
-                val pm=activity.packageManager;val info=pm.getPackageArchiveInfo(tmp.path,0)?:error("Invalid package")
-                val apkVersion=if(Build.VERSION.SDK_INT>=28)info.longVersionCode else info.versionCode.toLong()
-                require(info.packageName==activity.packageName&&apkVersion==code&&code>version())
-                val installed=signatures(null);if(installed.isEmpty()||installed!=signatures(tmp.path)){migration(code.toString());return@execute}
-                file.delete();require(tmp.renameTo(file))
-                ui{install(file)}
-            }catch(e:Exception){toast("Update rejected: checksum, package, version or signing certificate did not match. Debug previews cannot migrate in place to a different signing key.")}
-            finally{tmp.delete();busy.set(false)}
+                // Reuse an already verified private cached APK after permission or installer cancellation.
+                val cached=apk.isFile&&runCatching{verify(apk,update)}.isSuccess
+                if(!cached){
+                    apk.delete();tmp.delete()
+                    val c=conn(update.url)
+                    try{
+                        require(c.responseCode==200){"Download failed"}
+                        val total=c.contentLengthLong
+                        require(total<=512L*1024*1024)
+                        if(total>0)require(directory.usableSpace>total+16L*1024*1024){"Insufficient storage"}
+                        var downloaded=0L;var last=-1;var lastUnknown=0L
+                        c.inputStream.use{input->tmp.outputStream().use{out->val buf=ByteArray(65536);while(true){
+                            if(cancelled.get()||Thread.currentThread().isInterrupted)error("Cancelled")
+                            val n=input.read(buf);if(n<0)break
+                            downloaded+=n;require(downloaded<=512L*1024*1024);out.write(buf,0,n)
+                            val pct=if(total>0)(downloaded*100/total).toInt().coerceIn(0,100)else -1
+                            if(pct!=last||(total<=0&&downloaded-lastUnknown>=1024*1024)){
+                                last=pct;lastUnknown=downloaded;val size=android.text.format.Formatter.formatFileSize(activity,downloaded)
+                                ui{if(!cancelled.get()){detail?.text="Downloading "+update.name+" • "+size+(if(pct>=0)" • $pct%"else "");progress?.isIndeterminate=pct<0;if(pct>=0)progress?.progress=pct}}
+                            }
+                        }}}
+                        if(total>0)require(downloaded==total){"Incomplete download"}
+                    }finally{c.disconnect()}
+                    ui{if(!cancelled.get()){detail?.text="Verifying integrity and signature…";progress?.isIndeterminate=true}}
+                    verify(tmp,update)
+                    require(!cancelled.get()&&tmp.renameTo(apk))
+                }
+                if(cancelled.get())error("Cancelled")
+                ui{if(!cancelled.get()){state("Update downloaded and verified. Ready to install.","Install now",{install()});install()}}
+            }catch(e:Exception){
+                android.util.Log.w("DashX360Update","Update download failed",e)
+                ui{state(if(cancelled.get())"Download cancelled." else "Update not installed: "+(e.message?:"download or verification failed"),"Retry",{download(update)})}
+            }finally{tmp.delete();busy.set(false)}
         }
+    }
+    fun resumeInstaller(){
+        if(!pendingPermission)return
+        if(Build.VERSION.SDK_INT<26||activity.packageManager.canRequestPackageInstalls()){pendingPermission=false;install()}
+    }
+    private fun install(){
+        if(!apk.isFile){state("Update file missing.","Check again",{check(true)});return}
+        if(Build.VERSION.SDK_INT>=26&&!activity.packageManager.canRequestPackageInstalls()){
+            state("Allow DashX360 to install apps once in Android settings. The downloaded APK will be kept.","Allow installation",{
+                pendingPermission=true
+                runCatching{activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+activity.packageName)))}.onFailure{pendingPermission=false;state("Could not open Android permissions.","Try again",{install()})}
+            })
+            return
+        }
+        pendingPermission=false
+        state("Confirm the Android installation. Your profile and library are preserved when signatures match. Android restarts the app process after replacing the APK.","Install again",{install()})
+        val uri=FileProvider.getUriForFile(activity,activity.packageName+".updates",apk)
+        runCatching{activity.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))}.onFailure{state("Unable to open Android installer.","Try again",{install()})}
     }
 }
