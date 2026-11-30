@@ -26,3 +26,9 @@ The initial unrelated Blades prototype is removed from active source; Git histor
 
 ## v0.4.1 startup hotfix
 Optional boot media/audio/update checks are deferred; malformed preference lists are handled; a failed startup has a diagnostic screen and safe-mode retry without clearing user data. CI now requires an Android emulator launch smoke test before publishing. Root cause on the reported phone remains unconfirmed until logs or a device retest are available.
+
+## v0.5.0 — integrated gaming experience
+
+CloudActivity hosts the official Xbox website in an internal WebView with HTTPS navigation restricted to known Microsoft/Xbox domains, browser fallback, fullscreen video support and a dashboard return. WebView is experimental and not an officially supported Xbox browser; no Microsoft login or playable stream is guaranteed. No account passwords are intercepted or stored by launcher code.
+
+The Xbox 360 virtual disc library imports user-owned ISO/XEX/ZAR files into app-specific storage and retains a persistent collection. No game downloads or bundled games. NativeDiscActivity is an experimental same-APK host using the XenDroid ARM64 core JNI API, isolated in :emu. The regular release does not bundle the core. The separate embedded_core.yml workflow fetches pinned source 779680ade075d2d2a4c589c6a8d57a8e26c116c0, builds its AAR with upstream toolchain and packages it into a test APK. Native boot, GPU compatibility, controls and game execution remain unverified; do not treat this artifact as a stable release. Upstream: https://github.com/rfandango/XenDroid (Xenia Edge; preserve upstream license notices and source). Minimum for experimental native build: Android 10, ARM64, Vulkan; device performance varies. No changes to permanent signing setup.

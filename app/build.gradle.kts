@@ -5,14 +5,14 @@ plugins {
 
 android {
     namespace = "com.zivvoz.dashx360"
-    compileSdk = 34
+    compileSdk = if (file("libs/xendroid-core.aar").exists()) 35 else 34
 
     defaultConfig {
         applicationId = "com.zivvoz.dashx360"
-        minSdk = 24
+        minSdk = if (file("libs/xendroid-core.aar").exists()) 29 else 24
         targetSdk = 34
-        versionCode = 5
-        versionName = "0.4.1"
+        versionCode = 6
+        versionName = "0.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -38,6 +38,10 @@ android {
 }
 
 dependencies {
+    if (file("libs/xendroid-core.aar").exists()) {
+        implementation(files("libs/xendroid-core.aar"))
+        implementation("androidx.documentfile:documentfile:1.0.1")
+    }
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")

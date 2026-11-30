@@ -76,19 +76,12 @@ class UpstreamActivity : Activity() {
     private var installedCache:List<Installed>?=null
     private val io=Executors.newSingleThreadExecutor()
     private fun openUrl(url:String){runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))}.onFailure{Toast.makeText(this,"No browser available",Toast.LENGTH_SHORT).show()}}
-    private fun cloud(){openUrl("https://www.xbox.com/pt-BR/play")}
+    private fun cloud(){startActivity(Intent(this,CloudActivity::class.java))}
     private fun gamingHub(){
-        val entries=listOf(Installed("Xbox Cloud Gaming","dash:cloud",true),Installed("Xbox 360 Emulator","dash:emulator",true),Installed("Remote Play","dash:remote",true),Installed("My Games","dash:games",true))
+        val entries=listOf(Installed("Xbox Cloud Gaming","dash:cloud",true),Installed("Xbox 360 Games","dash:emulator",true),Installed("Remote Play","dash:remote",true),Installed("My Games","dash:games",true))
         scene.openLibrary("gaming",entries)
     }
-    private fun emulator(){
-        val apps=installed().filter{it.pkg.contains("xenia",true)||it.pkg.contains("x360",true)||it.pkg.contains("ax360",true)||it.pkg.contains("xeo",true)||it.name.contains("Xenia",true)||it.name.contains("Xbox 360",true)}
-        val options=apps.map{it.name}+listOf("Select installed emulator","Xenia Android project")
-        AlertDialog.Builder(this).setTitle("Xbox 360 emulation — external core").setItems(options.toTypedArray()){_,i->
-            when{ i<apps.size->launch(apps[i].pkg);i==apps.size->{val all=installed();AlertDialog.Builder(this).setTitle("Choose emulator").setItems(all.map{it.name}.toTypedArray()){_,j->launch(all[j].pkg)}.show()}
-                else->openUrl("https://github.com/xenia-android/xenia-android")}
-        }.setMessage(null).setNegativeButton("Back",null).show()
-    }
+    private fun emulator(){startActivity(Intent(this,DiscLibraryActivity::class.java))}
     private fun achievements(){
         val unique=readList("played")
         val rows=listOf("First launch — 10 G" to (unique.isNotEmpty()),"Explorer — 25 G" to (unique.size>=5),"Collector — 50 G" to (unique.size>=10),"Pinned — 10 G" to readList("pins").isNotEmpty())
@@ -310,7 +303,7 @@ class UpstreamActivity : Activity() {
             }.distinctBy{it.pkg}.sortedBy{it.name.lowercase()}.also{installedCache=it}
     }
     private fun launch(pkg:String){
-        when(pkg){"dash:cloud"->{cloud();return};"dash:emulator"->{emulator();return};"dash:remote"->{openUrl("https://www.xbox.com/remoteplay");return};"dash:games"->{library("games");return}}
+        when(pkg){"dash:cloud"->{cloud();return};"dash:emulator"->{emulator();return};"dash:remote"->{startActivity(Intent(this,CloudActivity::class.java).putExtra("remote",true));return};"dash:games"->{library("games");return}}
         val i=packageManager.getLaunchIntentForPackage(pkg)
         if(i==null){Toast.makeText(this,"App unavailable",Toast.LENGTH_SHORT).show();return}
         runCatching{startActivity(i)}.onSuccess {
