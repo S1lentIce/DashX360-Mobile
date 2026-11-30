@@ -83,13 +83,22 @@ class UpstreamActivity : Activity() {
     }
     private fun emulator(){startActivity(Intent(this,DiscLibraryActivity::class.java))}
     private val awards by lazy{LocalAchievements(this)}
-    private fun achievements(){awards.refreshLegacy();startActivity(Intent(this,PlayerCenterActivity::class.java).putExtra("page","achievements"))}
+    private fun achievements(){
+        awards.refreshLegacy()
+        scene.openMenu("Achievements","local games",listOf(
+            item("DashX360 Mobile","Local launcher achievements.",{awards.score().toString()+" G"}){achievementGrid()}
+        ),"achievementGames")
+    }
+    private fun achievementGrid(){
+        val entries=awards.awards.map{a->item(a.title,a.description,{a.points.toString()+" G"}){scene.invalidate()}}
+        if(entries.isNotEmpty())scene.openMenu("Achievements","DashX360 Mobile",entries,"achievementGrid")
+    }
     private fun announceUnlocked(items:List<LocalAchievements.Award>){
         if(items.isEmpty())return
         items.lastOrNull()?.let{AchievementNotice.show(this,it.title,it.points)}
     }
     private data class MenuEntry(val label:String,val description:String,val value:()->String={""},val action:()->Unit)
-    private data class MetroMenu(val title:String,val subtitle:String,val entries:List<MenuEntry>,var selected:Int=0)
+    private data class MetroMenu(val title:String,val subtitle:String,val entries:List<MenuEntry>,var selected:Int=0,val kind:String="standard")
     private fun item(label:String,description:String,value:()->String={""},action:()->Unit)=MenuEntry(label,description,value,action)
     private fun external(action:()->Unit){scene.closeMenus();action()}
     private fun themeMenu(){
@@ -107,13 +116,13 @@ class UpstreamActivity : Activity() {
             item("Display","Screen framing and full-screen mode.",{if(prefs.getBoolean("full",true))"Full screen" else "16:9"}){displayMenu()},
             item("Themes","Choose the original dashboard or another color scheme."){themeMenu()},
             item("Audio","Enable original dashboard navigation and selection sounds.",{if(prefs.getBoolean("sounds",true))"On" else "Off"}){prefs.edit().putBoolean("sounds",!prefs.getBoolean("sounds",true)).apply();scene.invalidate()},
-            item("Profile","Edit your local gamertag, gamer picture and personal information."){external{profile()}},
+            item("Profile","Edit your local gamertag, gamer picture and personal information."){profile()},
             item("Controllers","Pair a Bluetooth controller or connect a USB gamepad."){external{startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))}},
             item("Network","Manage Wi-Fi and network connections."){external{startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))}},
             item("Storage & resources","Import the original dashboard artwork, audio and boot video."){artworkDialog()},
             item("Startup","Replay the original Xbox 360 startup sequence."){external{boot()}},
             item("Gaming","Open the cloud gaming and Xbox 360 disc library."){external{gamingHub()}},
-            item("Achievements","View your local achievements and Gamerscore."){external{achievements()}},
+            item("Achievements","View your local achievements and Gamerscore."){achievements()},
             item("System Update","Check, download and install updates inside DashX360.",{packageManager.getPackageInfo(packageName,0).versionName?:""}){external{updater.check(true)}},
             item("Android settings","Open device settings when a system feature requires it."){external{startActivity(Intent(Settings.ACTION_SETTINGS))}}
         ))
@@ -139,7 +148,11 @@ class UpstreamActivity : Activity() {
         val root=FrameLayout(this)
         (scene.parent as? android.view.ViewGroup)?.removeView(scene)
         root.addView(scene,FrameLayout.LayoutParams(-1,-1))
-        val video=VideoView(this)
+        scene.visibility=View.INVISIBLE
+        val video=object:VideoView(this){
+            override fun onMeasure(w:Int,h:Int){setMeasuredDimension(View.MeasureSpec.getSize(w),View.MeasureSpec.getSize(h))}
+        }
+        root.clipChildren=true
         root.addView(video,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
         root.setBackgroundColor(Color.WHITE)
         setContentView(root)
@@ -147,13 +160,22 @@ class UpstreamActivity : Activity() {
         var ended=false
         fun end(){
             if(ended)return
-            ended=true;runCatching{video.stopPlayback()};root.removeView(video);bootVideo=null;bootEnd=null
+            ended=true;runCatching{video.stopPlayback()};root.removeView(video);scene.visibility=View.VISIBLE;bootVideo=null;bootEnd=null
             scene.requestFocus();scene.startLoading()
         }
         bootEnd={end()}
         video.setOnCompletionListener{end()}
         video.setOnErrorListener{_,_,_->end();true}
-        video.setOnPreparedListener{runCatching{it.start()}.onFailure{e->reportFailure("boot playback",e);end()}}
+        video.setOnPreparedListener{player->
+            runCatching{
+                val vw=player.videoWidth;val vh=player.videoHeight
+                if(root.width>0&&root.height>0&&vw>0&&vh>0){
+                    val k=maxOf(root.width/vw.toFloat(),root.height/vh.toFloat())
+                    video.layoutParams=FrameLayout.LayoutParams(kotlin.math.ceil(vw*k).toInt(),kotlin.math.ceil(vh*k).toInt(),Gravity.CENTER)
+                }
+                video.start()
+            }.onFailure{e->reportFailure("boot playback",e);end()}
+        }
         runCatching{video.setVideoPath(videoFile.path)}.onFailure{reportFailure("boot video",it);end();return}
         video.setOnTouchListener{_,e->if(e.action==MotionEvent.ACTION_UP)end();true}
         video.postDelayed({if(!ended && !video.isPlaying)end()},5000)
@@ -371,7 +393,26 @@ class UpstreamActivity : Activity() {
             scene.openMenu("Search results",query.ifBlank{"all applications"},entries.ifEmpty{listOf(item("Search again","No matching apps were found."){scene.backMenu();search()})})
         }
     }
-    private fun profile(){startActivity(Intent(this,PlayerCenterActivity::class.java).putExtra("page","profile"))}
+    private fun profile(){
+        scene.openMenu("Profile","local gamer profile",listOf(
+            item("View Games","View local achievement progress."){achievements()},
+            item("Edit Profile","Change gamertag, motto, name, location, bio and gamer picture."){editProfileMenu()},
+            item("View Rep","Xbox network reputation is unavailable offline."){scene.openMenu("Reputation","local profile",listOf(item("Not connected","Xbox network reputation is not available offline."){scene.backMenu()}))},
+            item("Game Defaults","Choose local preferences for individual discs."){external{emulator()}},
+            item("Sign-in Preferences","This profile is stored on the device."){scene.openMenu("Sign-in Preferences","local profile",listOf(item("Local profile","Xbox network sign-in is not implemented.",{"Offline"}){scene.backMenu()}))},
+            item("Account Security","Manage Android device security."){external{startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))}},
+            item("Manage Exercise Info","Online exercise information is unsupported."){scene.openMenu("Exercise Info","local profile",listOf(item("Unavailable","No exercise service is connected."){scene.backMenu()}))}
+        ),"profile")
+    }
+    private fun editProfileMenu(){
+        val fields=listOf("gamertag" to "Gamertag","motto" to "Motto","name" to "Name","location" to "Location","description" to "Bio")
+        val entries=fields.map{(key,label)->item(label,"Edit your local "+label.lowercase()+".",{prefs.getString(key,if(key=="gamertag")"Player One" else "")?.take(24)?:""}){
+            metroInput(label,label,prefs.getString(key,if(key=="gamertag")"Player One" else "")?:""){value->
+                prefs.edit().putString(key,value.take(if(key=="description")240 else 48).ifBlank{if(key=="gamertag")"Player One" else ""}).apply();scene.invalidate()
+            }
+        }}+listOf(item("Gamer Picture","Choose a picture from your device."){startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="image/*";addCategory(Intent.CATEGORY_OPENABLE)},362)})
+        scene.openMenu("Edit Profile","profile",entries)
+    }
     private fun gamerScore():Int = awards.score()
     private fun friends(){
         val entries=mutableListOf<MenuEntry>()
@@ -464,10 +505,10 @@ class UpstreamActivity : Activity() {
         private var downY=0f
         private val menus=mutableListOf<MetroMenu>()
         private val menuVisible get()=menus.isNotEmpty()
-        fun openMenu(title:String,subtitle:String,entries:List<MenuEntry>){
+        fun openMenu(title:String,subtitle:String,entries:List<MenuEntry>,kind:String="standard"){
             if(entries.isEmpty())return
             guideOpen=false
-            menus.add(MetroMenu(title,subtitle,entries))
+            menus.add(MetroMenu(title,subtitle,entries,kind=kind))
             requestFocus();invalidate()
         }
         fun closeMenus(){menus.clear();invalidate();requestFocus()}
@@ -485,15 +526,16 @@ class UpstreamActivity : Activity() {
         }
         private fun drawMenu(c:Canvas){
             val m=menus.lastOrNull()?:return
+            if(m.kind!="standard"){drawPlayer(c,m);return}
             val start=(m.selected-3).coerceAtLeast(0).coerceAtMost((m.entries.size-7).coerceAtLeast(0))
             paint.style=Paint.Style.FILL
             paint.shader=LinearGradient(0f,0f,0f,720f,intArrayOf(0xFF3C4143.toInt(),0xFF666B6D.toInt(),0xFFC7C9C8.toInt()),floatArrayOf(0f,.45f,1f),Shader.TileMode.CLAMP)
             c.drawRect(-ox/scale,-oy/scale,(width-ox)/scale,(height-oy)/scale,paint);paint.shader=null
             text(c,m.subtitle,172f,88f,25f,0xBFFFFFFF.toInt())
             text(c,m.title,172f,143f,43f)
-            val left=172f;val right=744f;val top=181f;val row=60f
+            val left=172f;val right=724f;val top=181f;val row=60f
             paint.color=0xFFDBE0E0.toInt();c.drawRect(left,top,right,top+7*row,paint)
-            paint.color=0xFFE9EDED.toInt();c.drawRect(754f,top,1100f,top+7*row,paint)
+            paint.color=0xFFE9EDED.toInt();c.drawRect(766f,top,1100f,top+7*row,paint)
             for(i in start until minOf(start+7,m.entries.size)){
                 val entry=m.entries[i];val y=top+(i-start)*row
                 paint.color=if(i==m.selected)0xFF028D02.toInt() else 0xFFE0E5E5.toInt();c.drawRect(left,y,right,y+row-2,paint)
@@ -506,29 +548,124 @@ class UpstreamActivity : Activity() {
                 if(v.isNotEmpty()){paint.textSize=19f;val tw=paint.measureText(v);text(c,v,right-22-tw,y+37,19f,fg)}
             }
             if(m.entries.size>7){
-                paint.color=0xFFB3BCBD.toInt();c.drawRect(730f,top,738f,top+7*row,paint)
+                paint.color=0x55FFFFFF;c.drawRoundRect(739f,top,745f,top+7*row,3f,3f,paint)
                 val h=7*row*7/m.entries.size;val pos=(7*row-h)*start/(m.entries.size-7)
-                paint.color=0xFF028D02.toInt();c.drawRect(730f,top+pos,738f,top+pos+h,paint)
+                paint.color=0xCCFFFFFF.toInt();c.drawRoundRect(739f,top+pos,745f,top+pos+h,3f,3f,paint)
             }
             val selected=m.entries[m.selected]
-            paint.color=0xFF028D02.toInt();c.drawRect(754f,top,1100f,top+7,paint)
+            paint.color=0xFF028D02.toInt();c.drawRect(766f,top,1100f,top+4,paint)
             wrapMenu(c,selected.label,780f,top+55,29f,293f,0xFF333638.toInt())
             wrapMenu(c,selected.description,780f,top+132,22f,288f,0xFF505859.toInt())
             text(c,(m.selected+1).toString()+" / "+m.entries.size,780f,top+385,18f,0xFF666D6E.toInt())
             footer(c,listOf(Triple("A","Select",0xFF6CB344.toInt()),Triple("B","Back",0xFFD73A3A.toInt())),172f,674f)
+        }
+        // MainWindow.xaml ProfileEditorOverlay and GuideWindow.xaml AchievementsOverlay.
+        private fun fillRect(c:Canvas,l:Float,t:Float,r:Float,b:Float,color:Int){paint.shader=null;paint.style=Paint.Style.FILL;paint.color=color;c.drawRect(l,t,r,b,paint)}
+        private fun rightText(c:Canvas,value:String,x:Float,y:Float,size:Float,color:Int=Color.WHITE){paint.textSize=size;paint.typeface=typeface;text(c,value,x-paint.measureText(value),y,size,color)}
+        private fun gamerPicture(c:Canvas,r:RectF){
+            fillRect(c,r.left,r.top,r.right,r.bottom,0xFFD7DDDF.toInt())
+            val b=bitmap("profile:local")?:bitmap("Assets/Profile/profilepicture.jpg")
+            if(b!=null){paint.color=Color.WHITE;c.drawBitmap(b,null,r,paint)}
+        }
+        private fun playerHeader(c:Canvas,title:String){
+            text(c,title,226f,79f,23f)
+            gamerPicture(c,RectF(616f,42f,664f,90f))
+            rightText(c,java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(java.util.Date()),1044f,79f,22f)
+        }
+        private fun playerFooter(c:Canvas){footer(c,listOf(Triple("A","Select",0xFF6CB344.toInt()),Triple("B","Back",0xFFD73A3A.toInt())),138f,674f)}
+        private fun drawPlayer(c:Canvas,m:MetroMenu){
+            paint.style=Paint.Style.FILL
+            paint.shader=LinearGradient(0f,0f,0f,720f,intArrayOf(0xFF171A1B.toInt(),0xFF33383A.toInt()),null,Shader.TileMode.CLAMP)
+            c.drawRect(-ox/scale,-oy/scale,(width-ox)/scale,(height-oy)/scale,paint);paint.shader=null
+            playerHeader(c,m.title)
+            val dark=0xFF252A2E.toInt()
+            if(m.kind=="profile"){
+                val l=200f;val t=109f;val middle=640f;val bottom=635f
+                fillRect(c,l,t,middle,bottom,0xFFF4F6F5.toInt())
+                fillRect(c,middle,t,1080f,bottom,0xFF646C70.toInt())
+                m.entries.forEachIndexed{i,entry->
+                    val y=t+i*60
+                    fillRect(c,l,y,middle,y+59,if(i==m.selected)0xFF028D02.toInt() else 0xFFF4F6F5.toInt())
+                    text(c,entry.label,l+18,y+37,23f,if(i==m.selected)Color.WHITE else dark)
+                    if(i!=m.selected)fillRect(c,l,y+59,middle,y+60,0xFFD4DADA.toInt())
+                }
+                fillRect(c,654f,123f,1066f,251f,0xFFF8F8F8.toInt())
+                fillRect(c,654f,123f,1066f,161f,0xFFFF7A00.toInt())
+                val tag=prefs.getString("gamertag","Player One")?:"Player One"
+                c.save();c.clipRect(669f,123f,1050f,161f);text(c,tag,670f,150f,24f);c.restore()
+                gamerPicture(c,RectF(668f,169f,742f,243f))
+                text(c,"Rep",762f,188f,19f,dark);rightText(c,"☆☆☆☆☆",1048f,188f,21f,0xFF8A8F93.toInt())
+                text(c,"Gamerscore",762f,215f,19f,dark);rightText(c,gamerScore().toString()+" G",1048f,215f,20f,dark)
+                text(c,"Zone",762f,240f,19f,dark);rightText(c,"Local",1048f,240f,20f,dark)
+                var y=285f
+                for((key,label) in listOf("motto" to "Motto","name" to "Name","location" to "Location","description" to "Bio")){
+                    val value=prefs.getString(key,"").orEmpty()
+                    c.save();c.clipRect(664f,y-19,1057f,y+46)
+                    text(c,label,682f,y,15f,0xFFCBD2D4.toInt())
+                    wrapMenu(c,value.ifBlank{"—"},682f,y+28,22f,350f,Color.WHITE)
+                    c.restore();y+=67f
+                }
+                fillRect(c,654f,553f,1066f,621f,0xFF51595C.toInt())
+                c.save();c.clipRect(654f,553f,1066f,621f);wrapMenu(c,m.entries[m.selected].description,670f,576f,17f,378f,Color.WHITE);c.restore()
+            }else{
+                fillRect(c,210f,92f,1070f,618f,0xFFE8ECEE.toInt())
+                if(m.kind=="achievementGames"){
+                    val unlocked=awards.awards.count{awards.time(it.id)>0}
+                    fillRect(c,211f,93f,1069f,151f,0xFF028D02.toInt())
+                    gamerPicture(c,RectF(225f,101f,267f,143f))
+                    text(c,"DashX360 Mobile",282f,118f,22f)
+                    text(c,"$unlocked / "+awards.awards.size+" achievements • "+gamerScore()+" G",282f,140f,15f)
+                    text(c,"Local achievements only",228f,602f,17f,dark)
+                }else{
+                    val a=awards.awards[m.selected]
+                    val time=awards.time(a.id)
+                    paint.shader=LinearGradient(0f,92f,0f,252f,intArrayOf(0xFFA8B2B5.toInt(),0xFF6E787C.toInt()),null,Shader.TileMode.CLAMP);c.drawRect(210f,92f,1070f,252f,paint);paint.shader=null
+                    text(c,"DashX360 Mobile",228f,126f,24f)
+                    text(c,a.title,228f,169f,25f)
+                    wrapMenu(c,a.description,228f,202f,21f,608f,Color.WHITE)
+                    rightText(c,a.points.toString()+" G",1048f,126f,24f)
+                    rightText(c,if(time>0)"Unlocked" else "Locked",1048f,164f,22f)
+                    if(time>0)rightText(c,java.text.DateFormat.getDateInstance().format(java.util.Date(time)),1048f,198f,18f)
+                    awards.awards.forEachIndexed{i,award->
+                        val x=272f+(i%7)*97f;val y=270f+(i/7)*104f
+                        val selected=i==m.selected
+                        if(selected)fillRect(c,x+9,y+13,x+87,y+91,0xFF028D02.toInt())
+                        val color=if(selected)Color.WHITE else 0xFF8B9295.toInt()
+                        val cx=x+48;val cy=y+52
+                        if(awards.time(award.id)>0){
+                            val trophy=Path().apply{moveTo(cx-16,cy-19);lineTo(cx+16,cy-19);lineTo(cx+12,cy+1);quadTo(cx+7,cy+13,cx,cy+13);quadTo(cx-7,cy+13,cx-12,cy+1);close()}
+                            paint.color=color;c.drawPath(trophy,paint);paint.style=Paint.Style.STROKE;paint.strokeWidth=3f;c.drawArc(cx-23,cy-18,cx-5,cy+7,70f,190f,false,paint);c.drawArc(cx+5,cy-18,cx+23,cy+7,-80f,190f,false,paint);paint.style=Paint.Style.FILL;fillRect(c,cx-3,cy+10,cx+3,cy+22,color);fillRect(c,cx-12,cy+22,cx+12,cy+26,color)
+                        }else{
+                            paint.color=color;paint.style=Paint.Style.STROKE;paint.strokeWidth=5f;c.drawArc(cx-13,cy-24,cx+13,cy+2,180f,180f,false,paint);paint.style=Paint.Style.FILL;fillRect(c,cx-19,cy-8,cx+19,cy+24,color)
+                        }
+                    }
+                    val count=awards.awards.count{awards.time(it.id)>0}
+                    text(c,"$count / "+awards.awards.size+" unlocked",228f,602f,17f,dark);rightText(c,gamerScore().toString()+" G",1048f,602f,17f,dark)
+                }
+            }
+            playerFooter(c)
         }
         private var menuDownY=0f
         private fun menuTouch(e:MotionEvent,x:Float,y:Float):Boolean{
             val m=menus.lastOrNull()?:return false
             if(e.action==MotionEvent.ACTION_DOWN){menuDownY=y;return true}
             if(e.action==MotionEvent.ACTION_UP){
+                if(m.kind!="standard"){
+                    if(y>=640f){if(x<248f)menuSelect()else backMenu();return true}
+                    if(m.kind=="profile"){
+                        if(x in 200f..640f&&y in 109f..635f){val i=((y-109f)/60f).toInt();if(i in m.entries.indices){m.selected=i;menuSelect()}}
+                        else if((x in 668f..742f&&y in 169f..243f)||(x in 616f..664f&&y in 42f..90f))startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="image/*";addCategory(Intent.CATEGORY_OPENABLE)},362)
+                    }else if(m.kind=="achievementGames"){if(x in 210f..1070f&&y in 92f..151f)menuSelect()}
+                    else if(x in 272f..951f&&y in 270f..478f){val i=((y-270f)/104f).toInt()*7+((x-272f)/97f).toInt();if(i in m.entries.indices){m.selected=i;invalidate()}}
+                    return true
+                }
                 if(abs(y-menuDownY)>45f){menuMove(((menuDownY-y)/60f).toInt().let{if(it==0)if(y<menuDownY)1 else -1 else it});return true}
                 if(y>=635f){if(x<290f)menuSelect()else backMenu();return true}
-                if(x in 172f..744f&&y in 181f..601f){
+                if(x in 172f..724f&&y in 181f..601f){
                     val start=(m.selected-3).coerceAtLeast(0).coerceAtMost((m.entries.size-7).coerceAtLeast(0))
                     val i=start+((y-181f)/60f).toInt()
                     if(i in m.entries.indices){m.selected=i;menuSelect()}
-                }else if(x in 754f..1100f&&y in 181f..601f)menuSelect()
+                }
             };return true
         }
         private var guideOpen=false
@@ -593,7 +730,7 @@ class UpstreamActivity : Activity() {
         private val held=object:Runnable{
             override fun run(){if(lastAxis==0)return;axisMove(lastAxis);postDelayed(this,115)}
         }
-        private fun axisMove(axis:Int){if(menuVisible){if(abs(axis)==2)menuMove(axis/2);return};if(guideOpen){if(abs(axis)==1)guideMove(axis,0)else guideMove(0,axis/2);return};if(libMode!=null){if(abs(axis)==1)selectLibrary(libSelected+axis)}else if(abs(axis)==1)move(axis,0)else move(0,axis/2)}
+        private fun axisMove(axis:Int){if(menuVisible){if(menus.lastOrNull()?.kind=="achievementGrid")menuMove(if(abs(axis)==2)axis/2*7 else axis)else if(abs(axis)==2)menuMove(axis/2);return};if(guideOpen){if(abs(axis)==1)guideMove(axis,0)else guideMove(0,axis/2);return};if(libMode!=null){if(abs(axis)==1)selectLibrary(libSelected+axis)}else if(abs(axis)==1)move(axis,0)else move(0,axis/2)}
         override fun onGenericMotionEvent(e:MotionEvent):Boolean{
             if(e.action!=MotionEvent.ACTION_MOVE || (e.source and InputDevice.SOURCE_JOYSTICK)!=InputDevice.SOURCE_JOYSTICK)return super.onGenericMotionEvent(e)
             val hx=e.getAxisValue(MotionEvent.AXIS_HAT_X);val hy=e.getAxisValue(MotionEvent.AXIS_HAT_Y)
@@ -757,16 +894,16 @@ class UpstreamActivity : Activity() {
             if(full)c.drawRect(0f,0f,width.toFloat(),height.toFloat(),paint)else{c.drawColor(Color.BLACK);c.drawRect(ox,oy,ox+1280*scale,oy+720*scale,paint)}
             paint.shader=null
             c.save();c.translate(ox,oy);c.scale(scale,scale)
-            if(!full)c.clipRect(0f,0f,1280f,720f)
             if(loadingAt!=0L){
                 val elapsed=SystemClock.uptimeMillis()-loadingAt
                 if(elapsed<1310){
-                    paint.shader=LinearGradient(0f,0f,0f,720f,intArrayOf(0xFF384141.toInt(),0xFF65706E.toInt(),0xFF9A9F9C.toInt()),floatArrayOf(0f,.44f,1f),Shader.TileMode.CLAMP);c.drawRect(if(full)-ox/scale else 0f,if(full)-oy/scale else 0f,if(full)(width-ox)/scale else 1280f,if(full)(height-oy)/scale else 720f,paint);paint.shader=null
+                    paint.shader=LinearGradient(0f,0f,0f,720f,intArrayOf(0xFF384141.toInt(),0xFF65706E.toInt(),0xFF9A9F9C.toInt()),floatArrayOf(0f,.44f,1f),Shader.TileMode.CLAMP);c.drawRect(-ox/scale,-oy/scale,(width-ox)/scale,(height-oy)/scale,paint);paint.shader=null
                     paint.style=Paint.Style.STROKE;paint.strokeWidth=3.7f;paint.strokeCap=Paint.Cap.ROUND;paint.color=0xF4FFFFFF.toInt()
                     c.drawArc(615f,335f,665f,385f,elapsed%850/850f*360f,220f,false,paint);paint.style=Paint.Style.FILL;c.restore();postInvalidateOnAnimation();return
                 }
                 if(elapsed<1830){val t=ease((elapsed-1310)/520f);val k=.965f+.035f*t;c.translate(0f,18f*(1-t));c.scale(k,k,640f,360f);postInvalidateOnAnimation()}else loadingAt=0
             }
+            if(!full&&!menuVisible)c.clipRect(0f,0f,1280f,720f)
             if(menuVisible){drawMenu(c);c.restore();return}
             if(libMode!=null){drawLibrary(c);if(guideOpen)drawGuide(c);c.restore();return}
             for(i in 0 until headers.length()){
@@ -837,8 +974,10 @@ class UpstreamActivity : Activity() {
         override fun onKeyDown(keyCode:Int,event:KeyEvent):Boolean{
             if(menuVisible){
                 when(keyCode){
-                    KeyEvent.KEYCODE_DPAD_UP->menuMove(-1)
-                    KeyEvent.KEYCODE_DPAD_DOWN->menuMove(1)
+                    KeyEvent.KEYCODE_DPAD_UP->menuMove(if(menus.lastOrNull()?.kind=="achievementGrid")-7 else -1)
+                    KeyEvent.KEYCODE_DPAD_DOWN->menuMove(if(menus.lastOrNull()?.kind=="achievementGrid")7 else 1)
+                    KeyEvent.KEYCODE_DPAD_LEFT->if(menus.lastOrNull()?.kind=="achievementGrid")menuMove(-1)
+                    KeyEvent.KEYCODE_DPAD_RIGHT->if(menus.lastOrNull()?.kind=="achievementGrid")menuMove(1)
                     KeyEvent.KEYCODE_BUTTON_L1->menuMove(-7)
                     KeyEvent.KEYCODE_BUTTON_R1->menuMove(7)
                     KeyEvent.KEYCODE_BUTTON_A,KeyEvent.KEYCODE_ENTER,KeyEvent.KEYCODE_DPAD_CENTER->if(event.repeatCount==0)menuSelect()

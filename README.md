@@ -55,3 +55,6 @@ Additional Metro menu migration: pin management, search results, local contacts,
 
 ## v0.6.4
 Includes the extended custom Metro menus for contacts, pins, search and offline services. Separate version code ensures release assets are not confused with the initial 0.6.3 settings hotfix.
+
+## v0.6.5 — Source-based profile and achievements
+Boot playback uses center-crop to fill the physical display without stretching or dashboard bleed; the loading overlay fills the physical display even with original 16:9 framing. Settings use a dedicated scrollbar in the gutter with independent selection bounds. Profile and achievements now render in MetroScene using original upstream MainWindow.xaml ProfileEditorOverlay and GuideWindow.xaml AchievementsOverlay geometry, palette, gamer card, game list, and achievement icon grid. Local-only scores and unavailable Xbox services are clearly distinguished. Native document picker and text input remain necessary. The old PlayerCenterActivity is no longer reachable from the app.
