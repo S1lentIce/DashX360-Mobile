@@ -136,8 +136,40 @@ class DiscLibraryActivity:Activity(){
     }
     private fun gameSettings(id:String,name:String){
         val config=getSharedPreferences("emu_settings",0)
-        val values=booleanArrayOf(config.getBoolean(id+".touch",true),config.getBoolean(id+".fps",false))
-        AlertDialog.Builder(this).setTitle(name+" • Controller settings").setMultiChoiceItems(arrayOf("Virtual controls (when no physical controller)","FPS counter"),values){_,i,v->values[i]=v}.setPositiveButton("Save"){_,_->config.edit().putBoolean(id+".touch",values[0]).putBoolean(id+".fps",values[1]).commit()}.setNegativeButton("Cancel",null).show()
+        choose(name+" • Settings",listOf("settings" to "Graphics and performance","gamepad" to ("Touch controls: "+if(config.getBoolean(id+".touch",true))"On" else "Off"),"speed" to ("FPS overlay: "+if(config.getBoolean(id+".fps",false))"On" else "Off"),"settings" to ("Control opacity: "+config.getInt(id+".opacity",65)+"%"),"back" to "Return to library")){i->
+            when(i){
+                0->graphicsSettings(id,name)
+                1->{config.edit().putBoolean(id+".touch",!config.getBoolean(id+".touch",true)).apply();gameSettings(id,name)}
+                2->{config.edit().putBoolean(id+".fps",!config.getBoolean(id+".fps",false)).apply();gameSettings(id,name)}
+                3->{val opacity=config.getInt(id+".opacity",65);config.edit().putInt(id+".opacity",if(opacity>=100)25 else minOf(100,opacity+25)).apply();gameSettings(id,name)}
+            }
+        }
+    }
+    private fun graphicsSettings(id:String,name:String){
+        val graphics=GameGraphics(getSharedPreferences("emu_settings",0),id)
+        fun on(v:Boolean)=if(v)"On" else "Off"
+        val choices=listOf(
+            "settings" to "Preset: "+graphics.profile,
+            "image" to "Render scale: "+graphics.scale+"x",
+            "speed" to "Frame limit: "+graphics.fpsName(),
+            "image" to "Guest display: "+graphics.displayName(),
+            "speed" to "Async shader skip: "+on(graphics.async),
+            "settings" to "Guest refresh cap: "+on(graphics.vsync),
+            "settings" to "Shader cache: "+on(graphics.shaders),
+            "back" to "Back (applies on next launch)"
+        )
+        choose(name+" • Graphics",choices){i->
+            when(i){
+                0->choose("Graphics preset",listOf("settings" to "Default / inherit core settings","speed" to "Performance • 1x / 30 FPS","image" to "Quality • 2x / 60 FPS","gamepad" to "Compatibility • no async skipping")){j->graphics.preset(listOf("Default","Performance","Quality","Compatibility")[j]);graphicsSettings(id,name)}
+                1->{graphics.cycleScale();graphicsSettings(id,name)}
+                2->{graphics.cycleFps();graphicsSettings(id,name)}
+                3->{graphics.cycleDisplay();graphicsSettings(id,name)}
+                4->{graphics.toggle("async");graphicsSettings(id,name)}
+                5->{graphics.toggle("vsync");graphicsSettings(id,name)}
+                6->{graphics.toggle("shaders");graphicsSettings(id,name)}
+                7->gameSettings(id,name)
+            }
+        }
     }
     private fun importCover(uri:Uri,id:String){
         if(working||discs().none{it.optString("file")==id})return

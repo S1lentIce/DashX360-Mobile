@@ -64,13 +64,15 @@ class NativeDiscActivity:Activity(),SurfaceHolder.Callback{
             val defaults=File(storage,"default_config.toml")
             assets.open("config/default_config.toml").use{input->defaults.outputStream().use{input.copyTo(it)}}
             if(!config.exists())defaults.copyTo(config)
+            val session=File(storage,"dashx360-session.config.toml")
+            GameGraphics(settings,gameId).writeSession(config,session)
             val uriList=File(storage,"uri_info_list.json");if(!uriList.exists())uriList.writeText("{}")
             type=Class.forName("xendroid.compose.Emulator")
             type!!.getMethod("load_library").invoke(null)
             core=type!!.getField("get").get(null)
             call("setup_context",arrayOf(Context::class.java),this)
             call("setup_game_path",arrayOf(String::class.java),path.absolutePath)
-            call("setup_launch_args",arrayOf(Array<String>::class.java),arrayOf("--storage_root="+storage.absolutePath,"--config="+config.absolutePath,"--log_file="+File(storage,"xe.log").absolutePath))
+            call("setup_launch_args",arrayOf(Array<String>::class.java),arrayOf("--storage_root="+storage.absolutePath,"--config="+session.absolutePath,"--log_file="+File(storage,"xe.log").absolutePath))
             call("setup_uri_info_list_file",arrayOf(String::class.java),uriList.absolutePath)
             val view=SurfaceView(this).apply{isFocusableInTouchMode=true;holder.addCallback(this@NativeDiscActivity)}
             val root=FrameLayout(this);gameRoot=root

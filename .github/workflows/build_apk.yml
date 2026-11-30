@@ -73,6 +73,7 @@ jobs:
           name: startup-smoke-log
           path: smoke.log
   native_core:
+    needs: smoke
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     uses: ./.github/workflows/embedded_core.yml
   arm64_release:

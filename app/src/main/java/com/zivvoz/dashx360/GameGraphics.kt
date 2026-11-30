@@ -1,0 +1,65 @@
+package com.zivvoz.dashx360
+
+import android.content.SharedPreferences
+import java.io.File
+
+/** Whitelisted settings backed by the pinned XenDroid configuration schema.
+ * Values apply on the next game launch. The original global config is never overwritten.
+ */
+class GameGraphics(private val prefs:SharedPreferences,private val id:String){
+    private fun value(key:String,valid:List<Int>,default:Int)=prefs.getInt(id+"."+key,default).let{if(it in valid)it else default}
+    val scale get()=value("scale",listOf(1,2,3),1)
+    val fps get()=value("limit",listOf(0,30,45,60,90,120),0)
+    val display get()=value("display",listOf(8,16,0),8)
+    val async get()=prefs.getBoolean(id+".async",true)
+    val vsync get()=prefs.getBoolean(id+".vsync",true)
+    val shaders get()=prefs.getBoolean(id+".shaders",true)
+    val profile get()=prefs.getString(id+".preset","Default")?:"Default"
+    private fun cycle(current:Int,valid:List<Int>)=valid[(valid.indexOf(current)+1).coerceAtLeast(0)%valid.size]
+    fun cycleScale(){prefs.edit().putInt(id+".scale",cycle(scale,listOf(1,2,3))).putString(id+".preset","Custom").apply()}
+    fun cycleFps(){prefs.edit().putInt(id+".limit",cycle(fps,listOf(0,30,45,60,90,120))).putString(id+".preset","Custom").apply()}
+    fun cycleDisplay(){prefs.edit().putInt(id+".display",cycle(display,listOf(8,16,0))).putString(id+".preset","Custom").apply()}
+    fun toggle(key:String){val old=when(key){"async"->async;"vsync"->vsync;"shaders"->shaders;else->return};prefs.edit().putBoolean(id+"."+key,!old).putString(id+".preset","Custom").apply()}
+    fun preset(name:String){
+        val e=prefs.edit()
+        when(name){
+            "Performance"->{e.putInt(id+".scale",1).putInt(id+".limit",30).putInt(id+".display",8).putBoolean(id+".async",true).putBoolean(id+".vsync",true).putBoolean(id+".shaders",true)}
+            "Quality"->{e.putInt(id+".scale",2).putInt(id+".limit",60).putInt(id+".display",8).putBoolean(id+".async",true).putBoolean(id+".vsync",true).putBoolean(id+".shaders",true)}
+            "Compatibility"->{e.putInt(id+".scale",1).putInt(id+".limit",30).putInt(id+".display",8).putBoolean(id+".async",false).putBoolean(id+".vsync",true).putBoolean(id+".shaders",true)}
+            else->{listOf("scale","limit","display","async","vsync","shaders","preset").forEach{e.remove(id+"."+it)};e.apply();return}
+        };e.putString(id+".preset",name).apply()
+    }
+    fun displayName()=when(display){0->"640 x 480";16->"1920 x 1080";else->"1280 x 720"}
+    fun fpsName()=if(fps==0)"Unlimited" else "$fps FPS"
+    fun writeSession(base:File,dest:File){
+        val overrides=linkedMapOf<String,String>()
+        fun add(section:String,key:String,value:Any){overrides["$section.$key"]=value.toString()}
+        // Only explicitly changed preferences override the inherited config.
+        if(prefs.contains(id+".scale")){add("GPU","draw_resolution_scale_x",scale);add("GPU","draw_resolution_scale_y",scale)}
+        if(prefs.contains(id+".limit"))add("GPU","framerate_limit",fps)
+        if(prefs.contains(id+".display"))add("Console","internal_display_resolution",display)
+        if(prefs.contains(id+".async"))add("Vulkan","vulkan_async_skip_draws",async)
+        if(prefs.contains(id+".vsync"))add("GPU","guest_display_refresh_cap",vsync)
+        if(prefs.contains(id+".shaders"))add("GPU","store_shaders",shaders)
+        val seen=mutableSetOf<String>()
+        var section=""
+        val result=base.readLines().map{line->
+            val trimmed=line.trim()
+            if(trimmed.startsWith("[")&&trimmed.endsWith("]"))section=trimmed.substring(1,trimmed.length-1)
+            val key=trimmed.substringBefore('=').trim()
+            val full="$section.$key"
+            val v=overrides[full]
+            if(v!=null&&'=' in line){seen.add(full);"$key = $v"}else line
+        }.toMutableList()
+        // Config versions can omit a key. Insert it in its existing section, not a duplicate table.
+        for((full,v) in overrides){if(full in seen)continue
+            val table=full.substringBefore('.');val key=full.substringAfter('.')
+            val header=result.indexOfFirst{it.trim()=="[$table]"}
+            if(header<0){result.add("");result.add("[$table]");result.add("$key = $v")}
+            else{val next=(header+1 until result.size).firstOrNull{result[it].trim().startsWith("[")}?:result.size;result.add(next,"$key = $v")}
+        }
+        dest.parentFile?.mkdirs()
+        val temp=File(dest.parentFile,dest.name+".tmp");temp.writeText(result.joinToString("\n",postfix="\n"))
+        require(temp.renameTo(dest)){"Unable to save game configuration"}
+    }
+}

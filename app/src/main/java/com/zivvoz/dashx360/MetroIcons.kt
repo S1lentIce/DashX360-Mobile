@@ -21,7 +21,7 @@ object MetroIcons{
             "filter"->{line(3f,5f,21f,5f);line(6f,12f,18f,12f);line(10f,19f,14f,19f)}
             "info"->{c.drawCircle(12f,12f,9f,q);line(12f,11f,12f,17f);c.drawCircle(12f,7f,.5f,q)}
             "back"->{path(12f,5f,5f,12f,12f,19f);line(5f,12f,21f,12f)}
-            "star"->{val v=Path();for(i in 0..9){val a=-Math.PI/2+i*Math.PI/5;val r=if(i%2==0)10 else 4.5;val xx=12f+(kotlin.math.cos(a)*r).toFloat();val yy=12f+(kotlin.math.sin(a)*r).toFloat();if(i==0)v.moveTo(xx,yy)else v.lineTo(xx,yy)};v.close();c.drawPath(v,q)}
+            "star"->{val v=Path();for(i in 0..9){val a=-Math.PI/2+i*Math.PI/5;val r=if(i%2==0)10.0 else 4.5;val xx=12f+(kotlin.math.cos(a)*r).toFloat();val yy=12f+(kotlin.math.sin(a)*r).toFloat();if(i==0)v.moveTo(xx,yy)else v.lineTo(xx,yy)};v.close();c.drawPath(v,q)}
             "gamepad"->{c.drawRoundRect(2f,6f,22f,18f,5f,5f,q);line(6f,12f,12f,12f);line(9f,9f,9f,15f);c.drawCircle(16f,10f,1f,q);c.drawCircle(19f,14f,1f,q)}
             "menu"->{line(4f,6f,20f,6f);line(4f,12f,20f,12f);line(4f,18f,20f,18f)}
             "settings"->{c.drawCircle(12f,12f,7f,q);c.drawCircle(12f,12f,2.5f,q);for(i in 0..7){val a=i*Math.PI/4;line(12f+(kotlin.math.cos(a)*7).toFloat(),12f+(kotlin.math.sin(a)*7).toFloat(),12f+(kotlin.math.cos(a)*10).toFloat(),12f+(kotlin.math.sin(a)*10).toFloat())}}

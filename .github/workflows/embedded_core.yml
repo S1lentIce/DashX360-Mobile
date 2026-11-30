@@ -48,6 +48,7 @@ jobs:
           path: core-export/
           if-no-files-found: error
       - name: Prepare DashX360 scene and native AAR
+        if: github.event_name == 'workflow_dispatch'
         run: |
           mkdir -p app/libs
           cp "$RUNNER_TEMP/xendroid/emulator-core/build/outputs/aar/emulator-core-release.aar" app/libs/xendroid-core.aar
@@ -57,17 +58,21 @@ jobs:
           git -C "$RUNNER_TEMP/dashx360-upstream" checkout --detach FETCH_HEAD
           python3 tools/import_upstream.py "$RUNNER_TEMP/dashx360-upstream" app/src/main/assets/upstream/metro.json
       - uses: actions/setup-java@v4
+        if: github.event_name == 'workflow_dispatch'
         with:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+        if: github.event_name == 'workflow_dispatch'
         with:
           gradle-version: '8.7'
       - name: Build experimental same-APK version
+        if: github.event_name == 'workflow_dispatch'
         run: |
           gradle assembleDebug --no-daemon --stacktrace
           unzip -l app/build/outputs/apk/debug/*.apk | grep 'lib/arm64-v8a/libe.so'
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: DashX360-embedded-core-ARM64-experimental
           path: app/build/outputs/apk/debug/*.apk
