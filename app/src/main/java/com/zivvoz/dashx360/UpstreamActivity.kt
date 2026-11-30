@@ -13,6 +13,14 @@ import android.widget.Toast
 import android.widget.VideoView
 import android.widget.FrameLayout
 import android.media.MediaPlayer
+import android.media.SoundPool
+import android.media.AudioAttributes
+import android.net.Uri
+import android.os.Build
+import android.widget.LinearLayout
+import android.widget.TextView
+import java.util.concurrent.Executors
+import java.util.concurrent.ConcurrentHashMap
 import android.os.SystemClock
 import android.animation.ValueAnimator
 import android.view.animation.DecelerateInterpolator
@@ -34,17 +42,66 @@ class UpstreamActivity : Activity() {
     private var importing = false
     private var bootVideo:VideoView?=null
     private var sound:MediaPlayer?=null
+    private var pool:SoundPool?=null
+    private val soundIds=mutableMapOf<String,Int>()
+    private val readySounds=mutableSetOf<Int>()
+    private val soundFiles=listOf("08. Page Left.mp3","09. Page Right.mp3","10. Select A.mp3","14. Back.mp3","tile-hover.wav","startup-after-loading.wav")
+    private fun preloadSounds(){
+        pool?.release();soundIds.clear();readySounds.clear()
+        pool=SoundPool.Builder().setMaxStreams(3).setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()).build().also{p->
+            p.setOnLoadCompleteListener{_,id,status->if(status==0)readySounds.add(id)}
+            soundFiles.forEach{n->val f=File(artwork,"Audio/Sounds/"+n);if(f.isFile)soundIds[n]=p.load(f.path,1)}
+        }
+    }
+    private var installedCache:List<Installed>?=null
+    private val io=Executors.newSingleThreadExecutor()
+    private fun openUrl(url:String){runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))}.onFailure{Toast.makeText(this,"No browser available",Toast.LENGTH_SHORT).show()}}
+    private fun cloud(){openUrl("https://www.xbox.com/pt-BR/play")}
+    private fun gamingHub(){
+        val entries=listOf(Installed("Xbox Cloud Gaming","dash:cloud",true),Installed("Xbox 360 Emulator","dash:emulator",true),Installed("Remote Play","dash:remote",true),Installed("My Games","dash:games",true))
+        scene.openLibrary("gaming",entries)
+    }
+    private fun emulator(){
+        val apps=installed().filter{it.pkg.contains("xenia",true)||it.pkg.contains("x360",true)||it.pkg.contains("ax360",true)||it.pkg.contains("xeo",true)||it.name.contains("Xenia",true)||it.name.contains("Xbox 360",true)}
+        val options=apps.map{it.name}+listOf("Select installed emulator","Xenia Android project")
+        AlertDialog.Builder(this).setTitle("Xbox 360 emulation — external core").setItems(options.toTypedArray()){_,i->
+            when{ i<apps.size->launch(apps[i].pkg);i==apps.size->{val all=installed();AlertDialog.Builder(this).setTitle("Choose emulator").setItems(all.map{it.name}.toTypedArray()){_,j->launch(all[j].pkg)}.show()}
+                else->openUrl("https://github.com/xenia-android/xenia-android")}
+        }.setMessage(null).setNegativeButton("Back",null).show()
+    }
+    private fun achievements(){
+        val unique=readList("played")
+        val rows=listOf("First launch — 10 G" to (unique.isNotEmpty()),"Explorer — 25 G" to (unique.size>=5),"Collector — 50 G" to (unique.size>=10),"Pinned — 10 G" to readList("pins").isNotEmpty())
+        val score=rows.mapIndexed{i,row->if(row.second)listOf(10,25,50,10)[i]else 0}.sum()
+        AlertDialog.Builder(this).setTitle("Local achievements • "+score+" G").setItems(rows.map{(name,unlocked)->(if(unlocked)"Unlocked: " else "Locked: ")+name}.toTypedArray(),null).setMessage(null).setNegativeButton("Back",null).show()
+    }
+    private fun themeMenu(){
+        val names=arrayOf("Original Metro","Dark","Midnight","Xbox green")
+        AlertDialog.Builder(this).setTitle("Dashboard theme").setSingleChoiceItems(names,prefs.getInt("theme",0)){d,i->prefs.edit().putInt("theme",i).apply();scene.invalidate();d.dismiss()}.setNegativeButton("Back",null).show()
+    }
+    private fun consoleSettings(){
+        val choices=arrayOf("Display mode","Dashboard theme","UI sounds","Profile","Controller / Bluetooth","Network","Android settings","Import original assets","Replay startup","Gaming hub","Local achievements")
+        AlertDialog.Builder(this).setTitle("Console settings").setItems(choices){_,i->
+            when(i){
+                0->AlertDialog.Builder(this).setTitle("Display").setSingleChoiceItems(arrayOf("Full screen / adaptive","Original 16:9"),if(prefs.getBoolean("full",true))0 else 1){d,j->prefs.edit().putBoolean("full",j==0).apply();scene.invalidate();d.dismiss()}.show()
+                1->themeMenu()
+                2->{val enabled=!prefs.getBoolean("sounds",true);prefs.edit().putBoolean("sounds",enabled).apply();Toast.makeText(this,if(enabled)"Sound on" else "Sound off",Toast.LENGTH_SHORT).show()}
+                3->profile();4->startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS));5->startActivity(Intent(Settings.ACTION_WIFI_SETTINGS));6->startActivity(Intent(Settings.ACTION_SETTINGS));7->artworkDialog();8->boot();9->gamingHub();10->achievements()
+            }
+        }.setNegativeButton("Back",null).show()
+    }
+    private fun findApp(vararg terms:String){
+        val list=installed().filter{a->terms.any{a.name.contains(it,true)||a.pkg.contains(it,true)}}
+        if(list.isEmpty()){Toast.makeText(this,"No matching installed app",Toast.LENGTH_SHORT).show();return}
+        if(list.size==1)launch(list[0].pkg)else scene.openLibrary("apps",list)
+    }
     private var pendingCover:String?=null
     private val coverRequest=361
     private val upstreamZip="https://codeload.github.com/ZivvoZ/dashx360/zip/7d92705cf2131e6159120cfa5ae10736ddfabf68"
     private fun playSound(name:String){
-        val f=File(artwork,"Audio/Sounds/"+name)
-        if(!f.isFile)return
-        runCatching {
-            sound?.release();sound=MediaPlayer().apply{
-                setDataSource(f.path);setOnCompletionListener{it.release();if(sound===it)sound=null};prepare();start()
-            }
-        }
+        if(!prefs.getBoolean("sounds",true))return
+        val id=soundIds[name] ?: return
+        if(id in readySounds)pool?.play(id,.75f,.75f,1,0,1f)
     }
     private fun boot(){
         val videoFile=File(artwork,"Boot/Boot Screen.mp4")
@@ -111,15 +168,18 @@ class UpstreamActivity : Activity() {
         }
         scene=MetroScene(data)
         setContentView(scene)
+        preloadSounds()
         boot()
         if(!File(artwork,"Boot/Boot Screen.mp4").isFile) scene.postDelayed({if(!isFinishing)artworkDialog()},1900)
     }
-    override fun onDestroy(){bootVideo?.stopPlayback();sound?.release();sound=null;super.onDestroy()}
+    override fun onDestroy(){bootVideo?.stopPlayback();pool?.release();pool=null;sound?.release();sound=null;io.shutdownNow();super.onDestroy()}
     override fun onBackPressed(){if(::scene.isInitialized)scene.onKeyDown(KeyEvent.KEYCODE_BACK,KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_BACK)) else super.onBackPressed()}
     private fun immersive() {
-        window.decorView.systemUiVisibility = 5894
+        if(Build.VERSION.SDK_INT>=28){val lp=window.attributes;lp.layoutInDisplayCutoutMode=WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;window.attributes=lp}
+        if(Build.VERSION.SDK_INT>=30){window.setDecorFitsSystemWindows(false);window.insetsController?.apply{hide(WindowInsets.Type.systemBars());systemBarsBehavior=WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE}}
+        else window.decorView.systemUiVisibility = 5894
     }
-    override fun onResume(){super.onResume(); immersive()}
+    override fun onResume(){super.onResume(); immersive();installedCache=null;if(::scene.isInitialized)scene.requestFocus()}
     private fun chooseZip(){
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{
             addCategory(Intent.CATEGORY_OPENABLE); type="*/*"
@@ -197,12 +257,13 @@ class UpstreamActivity : Activity() {
                 if(!isFinishing && ::scene.isInitialized) {
                     scene.clearArtwork()
                     Toast.makeText(this,if(ok)"Original icons, sounds and boot installed" else "Import failed. Check connection or ZIP.",Toast.LENGTH_LONG).show()
-                    if(ok)boot()
+                    if(ok){preloadSounds();boot()}
                 }
             }
         }.start()
     }
     private fun installed():List<Installed>{
+        installedCache?.let{return it}
         val pm=packageManager
         val intent=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         return pm.queryIntentActivities(intent,0).filter{it.activityInfo.packageName!=packageName}
@@ -212,14 +273,15 @@ class UpstreamActivity : Activity() {
                     (a.flags and ApplicationInfo.FLAG_IS_GAME)!=0 ||
                     (android.os.Build.VERSION.SDK_INT>=26 && a.category==ApplicationInfo.CATEGORY_GAME) ||
                     listOf("retroarch","ppsspp","dolphin","aethersx2","nether","citra","drastic","emulator").any{key->a.packageName.contains(key,true)})
-            }.distinctBy{it.pkg}.sortedBy{it.name.lowercase()}
+            }.distinctBy{it.pkg}.sortedBy{it.name.lowercase()}.also{installedCache=it}
     }
     private fun launch(pkg:String){
+        when(pkg){"dash:cloud"->{cloud();return};"dash:emulator"->{emulator();return};"dash:remote"->{openUrl("https://www.xbox.com/remoteplay");return};"dash:games"->{library("games");return}}
         val i=packageManager.getLaunchIntentForPackage(pkg)
         if(i==null){Toast.makeText(this,"App unavailable",Toast.LENGTH_SHORT).show();return}
         runCatching{startActivity(i)}.onSuccess {
             val recent=readList("recent").filter{it!=pkg}
-            prefs.edit().putString("recent",JSONArray(listOf(pkg)+recent.take(39)).toString()).apply()
+            prefs.edit().putString("recent",JSONArray(listOf(pkg)+recent.take(39)).toString()).putString("played",JSONArray((readList("played")+pkg).distinct()).toString()).apply()
         }.onFailure{Toast.makeText(this,"Cannot launch app",Toast.LENGTH_SHORT).show()}
     }
     private fun readList(key:String):List<String>{
@@ -258,10 +320,9 @@ class UpstreamActivity : Activity() {
         }.setNegativeButton("Back",null).show()
     }
     private fun guide(){
-        AlertDialog.Builder(this).setTitle("DashX360 — Android actions (temporary)")
-            .setItems(arrayOf("Local profile","My Games","My Apps","My Pins","Recent","Import original artwork","Android settings","Legacy Blades prototype")){_,i->
-                when(i){0->profile();1->library("games");2->library("apps");3->library("pins");4->library("recent");5->artworkDialog()
-                    6->startActivity(Intent(Settings.ACTION_SETTINGS));7->startActivity(Intent(this,MainActivity::class.java))}
+        AlertDialog.Builder(this).setTitle("Xbox Guide — local")
+            .setItems(arrayOf("Local profile","My Games","My Apps","My Pins","Recent","Gaming hub","Achievements","Console settings","Legacy Blades prototype")){_,i->
+                when(i){0->profile();1->library("games");2->library("apps");3->library("pins");4->library("recent");5->gamingHub();6->achievements();7->consoleSettings();8->startActivity(Intent(this,MainActivity::class.java))}
             }.setNegativeButton("Back",null).show()
     }
     private fun action(id:String){
@@ -273,7 +334,23 @@ class UpstreamActivity : Activity() {
             id=="apps.myapps" || id.contains("OpenMyApps")->library("apps")
             id.contains("Profile",true)->profile()
             id.contains("Search",true)->search()
-            id.contains("Settings",true)->guide()
+            id.contains("Theme",true)->themeMenu()
+            id.contains("Settings",true)->consoleSettings()
+            id.contains("Friends",true)->AlertDialog.Builder(this).setTitle("Friends").setMessage("Online friends require an authenticated provider integration. Not connected.").setPositiveButton("Back",null).show()
+            id.contains("Sign",true)->profile()
+            id.contains("Shutdown",true)->finish()
+            id=="games.marketplace"->gamingHub()
+            id=="apps.browse"->openUrl("https://play.google.com/store/apps")
+            id.contains("youtube")->findApp("youtube")
+            id.contains("netflix")->findApp("netflix")
+            id.contains("hbogo")->findApp("max","hbo")
+            id.contains("hulu")->findApp("hulu")
+            id.contains("espn")||id.contains("sports")->findApp("espn")
+            id.startsWith("music.")->if(id=="music.search")search()else findApp("music","spotify","audio")
+            id.startsWith("video.")->if(id=="video.recent")library("recent")else findApp("youtube","netflix","video","vlc","max")
+            id.contains("minecraft")->findApp("minecraft")
+            id.contains("halo")||id.contains("forza")||id.contains("blackops")->gamingHub()
+            id.startsWith("home.") -> findApp("video","music","youtube")
             else->Toast.makeText(this,"Original action not yet ported",Toast.LENGTH_SHORT).show()
         }
     }
@@ -282,7 +359,7 @@ class UpstreamActivity : Activity() {
         private val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private val headers=data.getJSONArray("headers")
         private val tabs=data.getJSONObject("tabs")
-        private val bitmaps=object:android.util.LruCache<String,Bitmap>(24*1024*1024){
+        private val bitmaps=object:android.util.LruCache<String,Bitmap>(minOf(64*1024*1024,(Runtime.getRuntime().maxMemory()/7).toInt().coerceAtLeast(16*1024*1024))){
             override fun sizeOf(key:String,value:Bitmap)=value.allocationByteCount
         }
         private var tab=1
@@ -296,6 +373,50 @@ class UpstreamActivity : Activity() {
         private var libScroll=0f
         private var libStartScroll=0f
         private var slide=0f
+        private var outgoingTab=-1
+        private var direction=1
+        private var tabProgress=1f
+        private var lastAxis=0
+        private var axisAt=0L
+        private var repeatAxis=0L
+        private var swipe=false
+        private val typeface=Typeface.create("sans-serif-light",Typeface.NORMAL)
+        private val lists=java.util.IdentityHashMap<JSONObject,MutableMap<String,List<JSONObject>>>()
+        private val missing=ConcurrentHashMap.newKeySet<String>()
+        private val queued=ConcurrentHashMap.newKeySet<String>()
+        private val dimensions=ConcurrentHashMap<String,Pair<Int,Int>>()
+        private val bitmapGeneration=java.util.concurrent.atomic.AtomicInteger(0)
+        private var bg:LinearGradient?=null
+        private var bgKey=""
+        private var scrollAnim:ValueAnimator?=null
+        private val held=object:Runnable{
+            override fun run(){if(lastAxis==0)return;axisMove(lastAxis);postDelayed(this,115)}
+        }
+        private fun axisMove(axis:Int){if(libMode!=null){if(abs(axis)==1)selectLibrary(libSelected+axis)}else if(abs(axis)==1)move(axis,0)else move(0,axis/2)}
+        override fun onGenericMotionEvent(e:MotionEvent):Boolean{
+            if(e.action!=MotionEvent.ACTION_MOVE || e.source and InputDevice.SOURCE_JOYSTICK!=InputDevice.SOURCE_JOYSTICK)return super.onGenericMotionEvent(e)
+            val hx=e.getAxisValue(MotionEvent.AXIS_HAT_X);val hy=e.getAxisValue(MotionEvent.AXIS_HAT_Y)
+            val x=if(abs(hx)>.5f)hx else e.getAxisValue(MotionEvent.AXIS_X)
+            val y=if(abs(hy)>.5f)hy else e.getAxisValue(MotionEvent.AXIS_Y)
+            val threshold=if(lastAxis==0).62f else .42f
+            val next=if(maxOf(abs(x),abs(y))<threshold)0 else if(abs(x)>=abs(y)){if(x>0)1 else -1}else{if(y>0)2 else -2}
+            if(next!=lastAxis){removeCallbacks(held);lastAxis=next;if(next!=0){axisMove(next);postDelayed(held,320)}}
+            return true
+        }
+        override fun onWindowFocusChanged(hasWindowFocus:Boolean){super.onWindowFocusChanged(hasWindowFocus);if(!hasWindowFocus){lastAxis=0;removeCallbacks(held)}}
+        override fun onDetachedFromWindow(){removeCallbacks(held);lastAxis=0;animation?.cancel();focusAnimation?.cancel();scrollAnim?.cancel();super.onDetachedFromWindow()}
+        private fun transition(to:Int,initial:Float=0f){
+            if(to==tab)return
+            animation?.cancel();outgoingTab=tab;direction=if(to>tab)1 else -1;tab=to;selected=0
+            tabProgress=initial.coerceIn(0f,.85f)
+            animation=ValueAnimator.ofFloat(tabProgress,1f).apply{duration=(310*(1-tabProgress)).toLong().coerceAtLeast(90);interpolator=DecelerateInterpolator(1.5f);addUpdateListener{tabProgress=it.animatedValue as Float;if(tabProgress>=.999f)outgoingTab=-1;postInvalidateOnAnimation()};start()}
+            animateFocus();playSound(if(direction<0)"08. Page Left.mp3" else "09. Page Right.mp3")
+        }
+        private fun previewDrag(delta:Float){
+            val dir=if(delta<0)1 else -1
+            if(tab+dir !in 0 until headers.length()){slide=delta*.18f;invalidate();return}
+            slide=delta.coerceIn(-400f,400f);swipe=true;invalidate()
+        }
         private var focusScale=1.07f
         private var animation:ValueAnimator?=null
         private var focusAnimation:ValueAnimator?=null
@@ -307,7 +428,7 @@ class UpstreamActivity : Activity() {
         private fun animateFocus(){focusAnimation?.cancel();focusAnimation=ValueAnimator.ofFloat(1f,1.07f).apply{duration=160;interpolator=DecelerateInterpolator();addUpdateListener{focusScale=it.animatedValue as Float;invalidate()};start()}}
         fun openLibrary(mode:String,items:List<Installed>){libMode=mode;libItems=items;libSelected=0;libScroll=0f;animateSlide(180f);animateFocus()}
         private fun closeLibrary(){libMode=null;animateSlide(-120f);playSound("14. Back.mp3")}
-        private fun selectLibrary(i:Int){if(libItems.isEmpty())return;libSelected=i.coerceIn(0,libItems.lastIndex);libScroll=(libSelected*196f-392f).coerceAtLeast(0f).coerceAtMost(maxOf(0f,libItems.size*196f-1120f));animateFocus();playSound("tile-hover.wav")}
+        private fun selectLibrary(i:Int){if(libItems.isEmpty())return;val next=i.coerceIn(0,libItems.lastIndex);if(next==libSelected)return;libSelected=next;val target=(libSelected*196f-392f).coerceAtLeast(0f).coerceAtMost(maxOf(0f,libItems.size*196f-1120f));scrollAnim?.cancel();scrollAnim=ValueAnimator.ofFloat(libScroll,target).apply{duration=210;interpolator=DecelerateInterpolator();addUpdateListener{libScroll=it.animatedValue as Float;postInvalidateOnAnimation()};start()};animateFocus();playSound("tile-hover.wav")}
         private fun libraryRect(i:Int)=RectF(75f+i*196f-libScroll,196f,263f+i*196f-libScroll,523f)
         private fun appIcon(pkg:String):Bitmap?{iconCache.get(pkg)?.let{return it};return runCatching{val d=packageManager.getApplicationIcon(pkg);val b=Bitmap.createBitmap(192,192,Bitmap.Config.ARGB_8888);d.setBounds(0,0,192,192);d.draw(Canvas(b));iconCache.put(pkg,b);b}.getOrNull()}
         private fun cover(pkg:String):Bitmap?{val key="cover:"+pkg;bitmaps.get(key)?.let{return it};val f=coverFor(pkg);if(!f.isFile)return null;val o=BitmapFactory.Options().apply{inJustDecodeBounds=true};BitmapFactory.decodeFile(f.path,o);var n=1;while(o.outWidth/n>1024||o.outHeight/n>1024)n*=2;return BitmapFactory.decodeFile(f.path,BitmapFactory.Options().apply{inSampleSize=n})?.also{bitmaps.put(key,it)}}
@@ -315,7 +436,7 @@ class UpstreamActivity : Activity() {
             val mode=libMode ?: return
             text(c,"⌄ show me",80f,68f,18f);text(c,when(mode){"games"->"all games";"pins"->"my pins";"recent"->"recent";else->"all apps"},80f,96f,21f)
             text(c,"⌄ sort",286f,68f,18f);text(c,"titles",286f,96f,21f)
-            val title=when(mode){"games"->"My Games";"pins"->"My Pins";"recent"->"Recent";else->"My Apps"}
+            val title=when(mode){"games"->"My Games";"pins"->"My Pins";"recent"->"Recent";"gaming"->"Xbox Gaming";else->"My Apps"}
             paint.textSize=30f;text(c,title,1202f-paint.measureText(title),96f,30f)
             text(c,"${libItems.size} items",1065f,122f,18f)
             libItems.getOrNull(libSelected)?.let{text(c,it.name.take(25),950f,150f,17f)}
@@ -326,9 +447,9 @@ class UpstreamActivity : Activity() {
                 paint.color=0x55000000;c.drawRect(r.left+5,r.top+8,r.right+5,r.bottom+8,paint);paint.color=0xFFF4F4F4.toInt();c.drawRect(r,paint)
                 val art=cover(item.pkg);val dst=RectF(r.left+6,r.top+5,r.right-6,r.top+243)
                 if(art!=null){val k=maxOf(dst.width()/art.width,dst.height()/art.height);val w=art.width*k;val h=art.height*k;c.save();c.clipRect(dst);paint.color=Color.WHITE;c.drawBitmap(art,null,RectF(dst.centerX()-w/2,dst.centerY()-h/2,dst.centerX()+w/2,dst.centerY()+h/2),paint);c.restore()}
-                else{paint.color=0xFF3C4143.toInt();c.drawRect(dst,paint);appIcon(item.pkg)?.let{paint.color=Color.WHITE;c.drawBitmap(it,null,RectF(dst.centerX()-60,dst.centerY()-60,dst.centerX()+60,dst.centerY()+60),paint)}}
+                else{paint.color=0xFF3C4143.toInt();c.drawRect(dst,paint);if(item.pkg.startsWith("dash:"))fallback(c,dst,item.name)else appIcon(item.pkg)?.let{paint.color=Color.WHITE;c.drawBitmap(it,null,RectF(dst.centerX()-60,dst.centerY()-60,dst.centerX()+60,dst.centerY()+60),paint)}}
                 val words=item.name.chunked(20);text(c,words.firstOrNull()?:"",r.left+14,r.top+275,17f,0xFF555555.toInt());if(words.size>1)text(c,words[1],r.left+14,r.top+295,17f,0xFF555555.toInt())
-                text(c,if(item.game)"Android game" else "Android app",r.left+14,r.bottom-10,14f,0xFF777777.toInt());c.restore()
+                text(c,if(item.pkg.startsWith("dash:"))"Xbox service" else if(item.game)"Android game" else "Android app",r.left+14,r.bottom-10,14f,0xFF777777.toInt());c.restore()
             }
             c.restore()
             if(libItems.isEmpty())text(c,"No installed items found",80f,360f,28f)
@@ -339,43 +460,51 @@ class UpstreamActivity : Activity() {
         private fun fallback(c:Canvas,r:RectF,label:String){paint.color=Color.WHITE;paint.strokeWidth=4f;paint.style=Paint.Style.STROKE;val x=r.centerX();val y=r.centerY()-12;when{label.contains("recent",true)->{c.drawCircle(x,y,18f,paint);c.drawLine(x,y,x,y-11,paint);c.drawLine(x,y,x+9,y,paint)};label.contains("pins",true)->{c.drawRect(x-12,y-20,x+12,y+3,paint);c.drawLine(x,y+3,x,y+20,paint)};else->{c.drawRoundRect(x-22,y-13,x+22,y+13,5f,5f,paint);c.drawLine(x-12,y-6,x-12,y+6,paint);c.drawLine(x-18,y,x-6,y,paint);c.drawCircle(x+12,y,3f,paint)}};paint.style=Paint.Style.FILL}
         private val layoutY=146f
         init{isFocusable=true;isFocusableInTouchMode=true;requestFocus()}
-        fun clearArtwork(){bitmaps.evictAll();invalidate()}
+        fun clearArtwork(){bitmapGeneration.incrementAndGet();bitmaps.evictAll();missing.clear();queued.clear();dimensions.clear();invalidate()}
         private fun arr(o:JSONObject,key:String):List<JSONObject>{
-            val a=o.optJSONArray(key) ?: JSONArray()
-            return (0 until a.length()).map{a.getJSONObject(it)}
+            return lists.getOrPut(o){mutableMapOf()}.getOrPut(key){val a=o.optJSONArray(key) ?: JSONArray();(0 until a.length()).map{a.getJSONObject(it)}}
         }
         private fun JSONObject.f(key:String,default:Float=0f)=optDouble(key,default.toDouble()).toFloat()
         private fun col(s:String,default:Int=Color.WHITE)=runCatching{Color.parseColor(s)}.getOrDefault(default)
-        private fun current():JSONObject {
-            val k=headers.getJSONObject(tab).getString("text")
+        private fun current(index:Int=tab):JSONObject {
+            val k=headers.getJSONObject(index).getString("text")
             return tabs.getJSONObject(if(k=="video")"media" else k)
         }
-        private fun tiles()=arr(current(),"tiles")
+        private fun tiles(index:Int=tab)=arr(current(index),"tiles")
         private fun box(t:JSONObject)=RectF(t.f("x"),layoutY+t.f("y"),t.f("x")+t.f("w"),layoutY+t.f("y")+t.f("h"))
         private fun text(c:Canvas,s:String,x:Float,y:Float,size:Float,color:Int=Color.WHITE){
             paint.shader=null;paint.style=Paint.Style.FILL;paint.color=color;paint.textSize=size
-            paint.typeface=Typeface.create("sans-serif-light",Typeface.NORMAL)
+            paint.typeface=typeface
             c.drawText(s,x,y,paint)
         }
         private fun bitmap(path:String):Bitmap? {
             bitmaps.get(path)?.let{return it}
-            val f=File(artwork,path.removePrefix("Assets/"))
-            if(!f.isFile)return null
-            val options=BitmapFactory.Options().apply{inJustDecodeBounds=true}
-            BitmapFactory.decodeFile(f.path,options)
-            if(options.outWidth<=0 || options.outHeight<=0)return null
-            var sample=1
-            while(options.outWidth/sample>2048 || options.outHeight/sample>2048)sample*=2
-            val bmp=BitmapFactory.decodeFile(f.path,BitmapFactory.Options().apply{inSampleSize=sample}) ?: return null
-            bitmaps.put(path,bmp);return bmp
+            if(path in missing||!queued.add(path))return null
+            val generation=bitmapGeneration.get()
+            if(io.isShutdown){queued.remove(path);return null}
+            io.execute{
+                val f=File(artwork,path.removePrefix("Assets/"))
+                val bmp=runCatching{
+                    if(!f.isFile)return@runCatching null
+                    val o=BitmapFactory.Options().apply{inJustDecodeBounds=true};BitmapFactory.decodeFile(f.path,o)
+                    if(o.outWidth<=0||o.outHeight<=0)return@runCatching null
+                    if(generation==bitmapGeneration.get())dimensions[path]=o.outWidth to o.outHeight
+                    var n=1;while(o.outWidth/n>1536||o.outHeight/n>1536)n*=2
+                    BitmapFactory.decodeFile(f.path,BitmapFactory.Options().apply{inSampleSize=n})
+                }.getOrNull()
+                if(generation==bitmapGeneration.get()){
+                    if(bmp!=null)bitmaps.put(path,bmp)else missing.add(path)
+                    queued.remove(path);postInvalidateOnAnimation()
+                }
+            }
+            return null
         }
         private fun drawImage(c:Canvas,path:String,r:RectF,fill:Boolean,crop:JSONArray?=null){
             val bmp=bitmap(path) ?: return
             val src=Rect(0,0,bmp.width,bmp.height)
             if(crop!=null && crop.length()==4){
-                val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
-                BitmapFactory.decodeFile(File(artwork,path.removePrefix("Assets/")).path,bounds)
-                val sx=bmp.width.toFloat()/bounds.outWidth.coerceAtLeast(1);val sy=bmp.height.toFloat()/bounds.outHeight.coerceAtLeast(1)
+                val bounds=dimensions[path] ?: (bmp.width to bmp.height)
+                val sx=bmp.width.toFloat()/bounds.first.coerceAtLeast(1);val sy=bmp.height.toFloat()/bounds.second.coerceAtLeast(1)
                 val x=(crop.getInt(0)*sx).toInt();val y=(crop.getInt(1)*sy).toInt();val w=(crop.getInt(2)*sx).toInt();val h=(crop.getInt(3)*sy).toInt()
                 if(x>=0 && y>=0 && x+w<=bmp.width && y+h<=bmp.height && w>0 && h>0)src.set(x,y,x+w,y+h)
             }
@@ -392,18 +521,27 @@ class UpstreamActivity : Activity() {
             return RectF(x,y,x+w,y+h)
         }
         override fun onDraw(c:Canvas){
-            super.onDraw(c);c.drawColor(Color.BLACK)
+            super.onDraw(c)
+            if(width<=0||height<=0)return
             scale=min(width/1280f,height/720f);ox=(width-1280*scale)/2;oy=(height-720*scale)/2
-            c.save();c.translate(ox,oy);c.scale(scale,scale);c.clipRect(0f,0f,1280f,720f)
-            val stops=data.getJSONArray("background")
-            paint.style=Paint.Style.FILL
-            paint.shader=LinearGradient(0f,0f,0f,720f,IntArray(stops.length()){col(stops.getJSONObject(it).getString("color"))},
-                FloatArray(stops.length()){stops.getJSONObject(it).f("offset")},Shader.TileMode.CLAMP)
-            c.drawRect(0f,0f,1280f,720f,paint);paint.shader=null
+            val full=prefs.getBoolean("full",true)
+            val theme=prefs.getInt("theme",0)
+            val key="$width:$height:$theme"
+            if(bg==null||bgKey!=key){
+                val stops=data.getJSONArray("background")
+                val colors=when(theme){1->intArrayOf(0xFF171B1D.toInt(),0xFF34393D.toInt(),0xFF626669.toInt());2->intArrayOf(0xFF101A30.toInt(),0xFF263956.toInt(),0xFF6B849A.toInt());3->intArrayOf(0xFF174121.toInt(),0xFF4E754C.toInt(),0xFFB9CAB5.toInt());else->IntArray(stops.length()){col(stops.getJSONObject(it).getString("color"))}}
+                val offsets=if(theme==0)FloatArray(stops.length()){stops.getJSONObject(it).f("offset")}else floatArrayOf(0f,.42f,1f)
+                bg=LinearGradient(0f,0f,0f,height.toFloat(),colors,offsets,Shader.TileMode.CLAMP);bgKey=key
+            }
+            paint.style=Paint.Style.FILL;paint.shader=bg
+            if(full)c.drawRect(0f,0f,width.toFloat(),height.toFloat(),paint)else{c.drawColor(Color.BLACK);c.drawRect(ox,oy,ox+1280*scale,oy+720*scale,paint)}
+            paint.shader=null
+            c.save();c.translate(ox,oy);c.scale(scale,scale)
+            if(!full)c.clipRect(0f,0f,1280f,720f)
             if(loadingAt!=0L){
                 val elapsed=SystemClock.uptimeMillis()-loadingAt
                 if(elapsed<1310){
-                    paint.shader=LinearGradient(0f,0f,0f,720f,intArrayOf(0xFF384141.toInt(),0xFF65706E.toInt(),0xFF9A9F9C.toInt()),floatArrayOf(0f,.44f,1f),Shader.TileMode.CLAMP);c.drawRect(0f,0f,1280f,720f,paint);paint.shader=null
+                    paint.shader=LinearGradient(0f,0f,0f,720f,intArrayOf(0xFF384141.toInt(),0xFF65706E.toInt(),0xFF9A9F9C.toInt()),floatArrayOf(0f,.44f,1f),Shader.TileMode.CLAMP);c.drawRect(if(full)-ox/scale else 0f,if(full)-oy/scale else 0f,if(full)(width-ox)/scale else 1280f,if(full)(height-oy)/scale else 720f,paint);paint.shader=null
                     paint.style=Paint.Style.STROKE;paint.strokeWidth=3.7f;paint.strokeCap=Paint.Cap.ROUND;paint.color=0xF4FFFFFF.toInt()
                     c.drawArc(615f,335f,665f,385f,elapsed%850/850f*360f,220f,false,paint);paint.style=Paint.Style.FILL;c.restore();postInvalidateOnAnimation();return
                 }
@@ -415,24 +553,37 @@ class UpstreamActivity : Activity() {
                 text(c,h.getString("text"),h.f("x"),143f,30f,if(i==tab) Color.WHITE else 0x88FFFFFF.toInt())
             }
             text(c,prefs.getString("gamertag","Player One") ?: "Player One",935f,70f,22f)
-            for(a in arr(current(),"art")){
+            if(outgoingTab>=0 && tabProgress<1f){
+                drawPage(c,outgoingTab,-direction*1280f*tabProgress,false)
+                drawPage(c,tab,direction*1280f*(1-tabProgress),true)
+            }else if(swipe && slide!=0f){
+                val dir=if(slide<0)1 else -1
+                drawPage(c,tab,slide,true)
+                if(tab+dir in 0 until headers.length())drawPage(c,tab+dir,slide+dir*1280f,false)
+            }else drawPage(c,tab,slide,true)
+            if(tab==4){text(c,"Xbox Gaming  >",1050f,605f,19f)}
+            footer(c,listOf(Triple("A","Select",0xFF6CB344.toInt()),Triple("B","Back",0xFFD73A3A.toInt()),Triple("X","Gaming",0xFF277DB8.toInt()),Triple("Y","Guide",0xFFE0C33C.toInt())),224f,674f)
+            c.restore()
+        }
+        private fun drawPage(c:Canvas,index:Int,offset:Float,active:Boolean){
+            c.save();c.clipRect(-ox/scale,155f,(width-ox)/scale,630f);c.translate(offset,0f)
+            for(a in arr(current(index),"art")){
                 if(a.has("path"))drawImage(c,a.getString("path"),RectF(a.f("x"),layoutY+a.f("y"),a.f("x")+a.f("w"),layoutY+a.f("y")+a.f("h")),false)
                 else text(c,a.optString("text"),a.f("x"),layoutY+a.f("y")+a.f("size"),a.f("size"))
             }
-            c.save();c.translate(slide,0f)
-            val list=tiles()
+            val list=tiles(index)
             val order=list.indices.filter{it!=selected}+list.indices.filter{it==selected}
             for(i in order){
                 val t=list[i];val r=box(t)
                 c.save()
-                if(i==selected){c.scale(focusScale,focusScale,r.centerX(),r.centerY());paint.color=0x66000000;c.drawRect(r.left+5,r.top+7,r.right+5,r.bottom+7,paint)}
+                if(active && i==selected){c.scale(focusScale,focusScale,r.centerX(),r.centerY());paint.color=0x66000000;c.drawRect(r.left+5,r.top+7,r.right+5,r.bottom+7,paint)}
                 c.clipRect(r);paint.color=col(t.optString("bg"),0xFF028D02.toInt());c.drawRect(r,paint)
                 val imgs=arr(t,"images")
                 for(img in imgs)drawImage(c,img.getString("path"),place(r,img),img.optString("stretch")=="UniformToFill",img.optJSONArray("crop"))
                 if(imgs.none{bitmap(it.getString("path"))!=null})fallback(c,r,arr(t,"labels").firstOrNull()?.optString("text")?:"")
                 for(label in arr(t,"labels")){
                     val s=label.getString("text");val sz=label.f("size",18f)
-                    paint.textSize=sz;paint.typeface=Typeface.create("sans-serif-light",Typeface.NORMAL)
+                    paint.textSize=sz;paint.typeface=typeface
                     val available=(r.width()-m(label,0)-m(label,2)-4).coerceAtLeast(1f)
                     var clipped=s
                     while(clipped.length>1 && paint.measureText(clipped)>available)clipped=clipped.dropLast(1)
@@ -444,15 +595,13 @@ class UpstreamActivity : Activity() {
                     }
                     text(c,clipped,lx,ly,sz,col(label.optString("color")))
                 }
-                if(i==selected){paint.color=Color.WHITE;paint.strokeWidth=2f;paint.style=Paint.Style.STROKE;c.drawRect(r,paint);paint.style=Paint.Style.FILL}
+                if(active && i==selected){paint.color=Color.WHITE;paint.strokeWidth=2f;paint.style=Paint.Style.STROKE;c.drawRect(r,paint);paint.style=Paint.Style.FILL}
                 c.restore()
             }
-            if(tab==0){paint.color=0x99000000.toInt();c.drawRect(377f,280f,962f,372f,paint);text(c,"Search installed apps",405f,335f,30f)}
-            c.restore()
-            footer(c,listOf(Triple("A","Select",0xFF6CB344.toInt()),Triple("B","Back",0xFFD73A3A.toInt()),Triple("Y","Guide",0xFFE0C33C.toInt())),224f,674f)
+            if(index==0){paint.color=0x99000000.toInt();c.drawRect(377f,280f,962f,372f,paint);text(c,"Search installed apps",405f,335f,30f)}
             c.restore()
         }
-        private fun switchTab(d:Int){val next=(tab+d).coerceIn(0,headers.length()-1);if(next==tab)return;tab=next;selected=0;animateSlide(95f*d);animateFocus();playSound(if(d<0)"08. Page Left.mp3" else "09. Page Right.mp3")}
+        private fun switchTab(d:Int){val next=(tab+d).coerceIn(0,headers.length()-1);if(next!=tab){slide=0f;swipe=false;transition(next)}}
         private fun move(dx:Int,dy:Int){
             val all=tiles();val from=all.getOrNull(selected)?.let{box(it)} ?: return
             val next=all.indices.filter{it!=selected}.mapNotNull{
@@ -467,7 +616,7 @@ class UpstreamActivity : Activity() {
                     KeyEvent.KEYCODE_DPAD_LEFT,KeyEvent.KEYCODE_BUTTON_L1->selectLibrary(libSelected-1)
                     KeyEvent.KEYCODE_DPAD_RIGHT,KeyEvent.KEYCODE_BUTTON_R1->selectLibrary(libSelected+1)
                     KeyEvent.KEYCODE_BUTTON_A,KeyEvent.KEYCODE_ENTER,KeyEvent.KEYCODE_DPAD_CENTER->libItems.getOrNull(libSelected)?.let{launch(it.pkg)}
-                    KeyEvent.KEYCODE_BUTTON_X->libItems.getOrNull(libSelected)?.let{chooseCover(it.pkg)}
+                    KeyEvent.KEYCODE_BUTTON_X->libItems.getOrNull(libSelected)?.takeUnless{it.pkg.startsWith("dash:")}?.let{chooseCover(it.pkg)}
                     KeyEvent.KEYCODE_BUTTON_Y->filterLibrary()
                     KeyEvent.KEYCODE_BUTTON_B,KeyEvent.KEYCODE_BACK,KeyEvent.KEYCODE_ESCAPE->closeLibrary()
                     else->return super.onKeyDown(keyCode,event)
@@ -481,32 +630,39 @@ class UpstreamActivity : Activity() {
                 KeyEvent.KEYCODE_DPAD_UP->move(0,-1)
                 KeyEvent.KEYCODE_DPAD_DOWN->move(0,1)
                 KeyEvent.KEYCODE_BUTTON_A,KeyEvent.KEYCODE_ENTER,KeyEvent.KEYCODE_DPAD_CENTER->if(tab==0)search() else tiles().getOrNull(selected)?.let{action(it.getString("command"))}
-                KeyEvent.KEYCODE_BUTTON_Y,KeyEvent.KEYCODE_BUTTON_MODE->guide()
-                KeyEvent.KEYCODE_BUTTON_B,KeyEvent.KEYCODE_ESCAPE,KeyEvent.KEYCODE_BACK->{tab=1;selected=0;invalidate()}
+                KeyEvent.KEYCODE_BUTTON_X->gamingHub()
+                KeyEvent.KEYCODE_BUTTON_Y,KeyEvent.KEYCODE_BUTTON_MODE,KeyEvent.KEYCODE_BUTTON_START->guide()
+                KeyEvent.KEYCODE_BUTTON_SELECT->achievements()
+                KeyEvent.KEYCODE_BUTTON_L2->switchTab(-1)
+                KeyEvent.KEYCODE_BUTTON_R2->switchTab(1)
+                KeyEvent.KEYCODE_BUTTON_B,KeyEvent.KEYCODE_ESCAPE,KeyEvent.KEYCODE_BACK->{if(tab!=1)transition(1)else{selected=0;animateFocus()}}
                 else->return super.onKeyDown(keyCode,event)
             }
             return true
         }
         override fun onTouchEvent(e:MotionEvent):Boolean{
             val x=(e.x-ox)/scale;val y=(e.y-oy)/scale
-            if(e.action==MotionEvent.ACTION_DOWN){downX=x;downY=y;libStartScroll=libScroll;return true}
+            if(e.action==MotionEvent.ACTION_DOWN){downX=x;downY=y;libStartScroll=libScroll;scrollAnim?.cancel();return true}
             if(libMode!=null){
                 if(e.action==MotionEvent.ACTION_MOVE){libScroll=(libStartScroll+downX-x).coerceIn(0f,maxOf(0f,libItems.size*196f-1120f));invalidate();return true}
                 if(e.action==MotionEvent.ACTION_UP){
                     if(abs(x-downX)>20)return true
                     if(y<135){filterLibrary();return true}
-                    if(y>630){when{ x<170->libItems.getOrNull(libSelected)?.let{launch(it.pkg)};x<265->closeLibrary();x<430->libItems.getOrNull(libSelected)?.let{chooseCover(it.pkg)};else->filterLibrary()};return true}
+                    if(y>630){when{ x<170->libItems.getOrNull(libSelected)?.let{launch(it.pkg)};x<265->closeLibrary();x<430->libItems.getOrNull(libSelected)?.takeUnless{it.pkg.startsWith("dash:")}?.let{chooseCover(it.pkg)};else->filterLibrary()};return true}
                     for(i in libItems.indices){if(libraryRect(i).contains(x,y)){if(i==libSelected)launch(libItems[i].pkg)else{libSelected=i;animateFocus()};return true}}
                 };return true
             }
+            if(e.action==MotionEvent.ACTION_MOVE && abs(x-downX)>22 && abs(x-downX)>abs(y-downY)){previewDrag(x-downX);return true}
+            if(e.action==MotionEvent.ACTION_CANCEL){swipe=false;animateSlide(slide);return true}
             if(e.action==MotionEvent.ACTION_UP){
-                if(abs(x-downX)>120){switchTab(if(x<downX)1 else -1);return true}
+                if(swipe||abs(x-downX)>120){val d=if(x<downX)1 else -1;val target=tab+d;val initial=abs(slide)/1280f;swipe=false;val old=slide;slide=0f;if(abs(x-downX)>90 && target in 0 until headers.length())transition(target,initial)else animateSlide(old);return true}
+                if(tab==4 && y in 575f..630f && x>1000){gamingHub();return true}
                 if(y in 108f..155f){
                     for(i in 0 until headers.length()){
                         val h=headers.getJSONObject(i);if(x>=h.f("x")-8 && x<=h.f("x")+h.f("w")+8){switchTab(i-tab);return true}
                     }
                 }
-                if(y>640){guide();return true}
+                if(y>640){when{ x in 385f..485f->gamingHub();else->guide()};return true}
                 if(y<95 && x>900){profile();return true}
                 if(tab==0){search();return true}
                 for((i,t) in tiles().withIndex()){if(box(t).contains(x,y)){selected=i;animateFocus();action(t.getString("command"));return true}}
