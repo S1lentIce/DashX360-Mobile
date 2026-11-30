@@ -47,6 +47,7 @@ jobs:
         run: |
           mkdir -p app/libs core-report
           cp "$RUNNER_TEMP/plus/emulator-core/build/outputs/aar/emulator-core-release.aar" app/libs/xendroid-core.aar
+          set -o pipefail
           python3 tools/check_core_contract.py app/libs/xendroid-core.aar | tee core-report/contract.txt
           cp "$RUNNER_TEMP/plus/LICENSE" core-report/Xendroid-Plus-LICENSE.txt
           cp "$RUNNER_TEMP/plus/THIRD-PARTY-NOTICES.md" core-report/THIRD-PARTY-NOTICES.md
