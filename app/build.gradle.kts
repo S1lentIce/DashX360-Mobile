@@ -11,8 +11,8 @@ android {
         applicationId = "com.zivvoz.dashx360"
         minSdk = if (file("libs/xendroid-core.aar").exists()) 29 else 24
         targetSdk = 34
-        versionCode = 14
-        versionName = "0.6.5"
+        versionCode = 15
+        versionName = "0.6.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

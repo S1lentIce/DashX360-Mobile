@@ -133,20 +133,30 @@ class DiscLibraryActivity:Activity(){
         if(!file.isFile){Toast.makeText(this,"Disc missing",Toast.LENGTH_SHORT).show();return}
         prefs.edit().putString("inserted",file.name).apply()
         if(coreReady())startActivity(Intent(this,NativeDiscActivity::class.java).putExtra("path",file.absolutePath).putExtra("name",item.optString("name")))
-        else AlertDialog.Builder(this).setTitle("Disc inserted").setMessage("The disc is ready, but this build does not include the Xbox 360 emulator.").setPositiveButton("OK",null).show()
+        else showCoreStatus()
         render()
     }
     private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
     private fun discs():List<JSONObject> = runCatching{val a=JSONArray(prefs.getString("items","[]")?:"[]");(0 until a.length()).map{a.getJSONObject(it)}}.getOrDefault(emptyList())
     private fun save(items:List<JSONObject>){prefs.edit().putString("items",JSONArray(items).toString()).apply()}
-    private fun coreReady():Boolean=Build.SUPPORTED_ABIS.contains("arm64-v8a")&&Build.VERSION.SDK_INT>=29&&runCatching{Class.forName("xendroid.compose.Emulator",false,classLoader);true}.getOrDefault(false)
+    private fun coreIncluded():Boolean=runCatching{Class.forName("xendroid.compose.Emulator",false,classLoader);true}.getOrDefault(false)
+    private fun coreReady():Boolean=Build.SUPPORTED_ABIS.contains("arm64-v8a")&&Build.VERSION.SDK_INT>=29&&packageManager.hasSystemFeature("android.hardware.vulkan.version")&&coreIncluded()
+    private fun showCoreStatus(){
+        val root=FrameLayout(this)
+        val dialog=android.app.Dialog(this)
+        val panel=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(28),dp(20),dp(28),dp(20));setBackgroundColor(0xFFE8ECEE.toInt())}
+        panel.addView(TextView(this).apply{text="Xbox 360";textSize=26f;setTextColor(0xFF333638.toInt())})
+        panel.addView(TextView(this).apply{text=if(!coreIncluded())"This APK does not contain the emulator. Return to the dashboard and check for a newer integrated release." else "This device does not meet the native core's minimum ARM64, Android 10 and Vulkan requirements.";textSize=18f;setTextColor(0xFF333638.toInt())})
+        panel.addView(Button(this).apply{text="Back";isAllCaps=false;setTextColor(Color.WHITE);backgroundTintList=android.content.res.ColorStateList.valueOf(0xFF028D02.toInt());setOnClickListener{dialog.dismiss()}})
+        root.addView(panel);dialog.setContentView(root);dialog.show();dialog.window?.setLayout((resources.displayMetrics.widthPixels*.65f).toInt(),-2)
+    }
     override fun onCreate(state:Bundle?){super.onCreate(state);window.decorView.systemUiVisibility=5894;render();column.postDelayed({if(!isFinishing&&!isDestroyed&&!coverAttempted){coverAttempted=true;downloadCovers(false)}},450)}
     private fun render(){
         column=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(30,18,30,18);background=android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0xFF3C4143.toInt(),0xFFC7C9C8.toInt()))}
         val title=TextView(this).apply{text="games   •   xbox 360 library";textSize=27f;setTextColor(Color.WHITE);typeface=Typeface.create("sans-serif-light",0)}
         column.addView(title)
         column.addView(TextView(this).apply{text=inserted()?.let{"Disc inserted: "+it.optString("name")}?: "Tray empty";setTextColor(Color.WHITE);textSize=18f})
-        column.addView(TextView(this).apply{text=if(coreReady())"Experimental integrated ARM64 core • select a disc to play" else "Native core not included in this build • import and organize discs";setTextColor(Color.WHITE)})
+        column.addView(TextView(this).apply{text=if(coreReady())"Experimental integrated ARM64 core • select a disc to play" else if(coreIncluded())"Device requirements not met • ARM64 / Android 10 / Vulkan" else "Emulator not installed in this APK • check System Update";setTextColor(Color.WHITE)})
         val bar=LinearLayout(this)
         fun button(label:String,action:()->Unit){bar.addView(Button(this).apply{text=label;isAllCaps=false;setOnClickListener{action()}})}
         button("Insert disc"){if(!working)startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="*/*";addCategory(Intent.CATEGORY_OPENABLE)},501)}

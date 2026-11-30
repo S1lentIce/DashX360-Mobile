@@ -72,9 +72,55 @@ jobs:
         with:
           name: startup-smoke-log
           path: smoke.log
+  native_core:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    uses: ./.github/workflows/embedded_core.yml
+  arm64_release:
+    needs: [native_core, smoke]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: xendroid-native-aar
+          path: app/libs
+      - name: Prepare original dashboard
+        run: |
+          git init "$RUNNER_TEMP/dashx360-upstream"
+          git -C "$RUNNER_TEMP/dashx360-upstream" fetch --depth=1 https://github.com/ZivvoZ/dashx360.git 7d92705cf2131e6159120cfa5ae10736ddfabf68
+          git -C "$RUNNER_TEMP/dashx360-upstream" checkout --detach FETCH_HEAD
+          python3 tools/import_upstream.py "$RUNNER_TEMP/dashx360-upstream" app/src/main/assets/upstream/metro.json
+          mkdir -p app/src/main/assets/licenses
+          cp app/libs/Xenia-LICENSE.txt app/src/main/assets/licenses/
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Build integrated APKs
+        run: gradle assembleDebug assembleRelease --no-daemon --stacktrace
+      - name: Verify embedded native payload
+        run: |
+          set -euo pipefail
+          for apk in app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*-unsigned.apk; do
+            unzip -l "$apk" | grep 'lib/arm64-v8a/libe.so'
+            unzip -l "$apk" | grep 'assets/config/default_config.toml'
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DashX360-integrated-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DashX360-integrated-unsigned
+          path: app/build/outputs/apk/release/*-unsigned.apk
+          if-no-files-found: error
   publish:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: [build, smoke]
+    needs: [arm64_release]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -91,11 +137,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: DashX360-upstream-port-debug
+          name: DashX360-integrated-debug
           path: debug
       - uses: actions/download-artifact@v4
         with:
-          name: DashX360-unsigned-release
+          name: DashX360-integrated-unsigned
           path: unsigned
       - name: Publish release
         shell: bash
@@ -113,7 +159,7 @@ jobs:
             test -n "$signer"
             export VERSION="$version" CODE="$code" TAG="$tag" SIGNER="$signer" APK="DashX360-preview.apk"
             python3 tools/update_manifest.py > update.json
-            gh release create "$tag" DashX360-preview.apk update.json --target "$GITHUB_SHA" --prerelease --title "DashX360 $version Preview" --notes "Preview signing is temporary. Update discovery is supported; in-place install requires matching certificates."
+            gh release create "$tag" DashX360-preview.apk update.json --target "$GITHUB_SHA" --prerelease --title "DashX360 $version Preview" --notes "Integrated experimental Xbox 360 core (ARM64, Android 10+). Preview signing is temporary; in-place install requires matching certificates. Native game playback is not yet validated."
             exit 0
           fi
           test -n "$STORE_PASSWORD" && test -n "$KEY_PASSWORD" && test -n "$KEY_ALIAS"
@@ -131,4 +177,4 @@ jobs:
           test -n "$signer"
           export VERSION="$version" CODE="$code" TAG="$tag" SIGNER="$signer" APK="DashX360.apk"
           python3 tools/update_manifest.py > update.json
-          gh release create "$tag" DashX360.apk update.json --target "$GITHUB_SHA" --title "DashX360 $version" --notes "Signed Android release with verified in-app updates. Original graphics are imported locally." --latest
+          gh release create "$tag" DashX360.apk update.json --target "$GITHUB_SHA" --title "DashX360 $version" --notes "Signed ARM64 Android release with integrated experimental Xbox 360 core and in-app updates. Native game playback is not yet validated." --latest

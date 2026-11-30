@@ -39,6 +39,15 @@ class UpstreamActivity : Activity() {
     private var recoveryMode=false
     private var bootEnd:(()->Unit)?=null
     private var startupHandler=android.os.Handler(android.os.Looper.getMainLooper())
+    private var dashboardForeground=false
+    private val entryUpdate=object:Runnable{
+        override fun run(){
+            if(!dashboardForeground||isFinishing||isDestroyed||recoveryMode||!::scene.isInitialized)return
+            if(bootVideo!=null){startupHandler.postDelayed(this,500);return}
+            updater.setForeground(true)
+            runCatching{updater.check(false)}.onFailure{reportFailure("update check",it)}
+        }
+    }
     private fun reportFailure(stage:String,error:Throwable){
         android.util.Log.e("DashX360",stage,error)
         runCatching { File(filesDir,"last-startup-error.txt").writeText(stage+"\n"+android.util.Log.getStackTraceString(error)) }
@@ -228,7 +237,7 @@ class UpstreamActivity : Activity() {
                 }
                 else Toast.makeText(this,"Safe startup: optional boot media skipped",Toast.LENGTH_LONG).show()
             },400)
-            scene.postDelayed({if(!isFinishing&&!isDestroyed&&!recoveryMode)runCatching{updater.check(false)}.onFailure{reportFailure("update check",it)}},15000)
+
             if(!File(artwork,"Boot/Boot Screen.mp4").isFile&&!recoveryMode)scene.postDelayed({if(!isFinishing&&!isDestroyed)artworkDialog()},2300)
         }catch(e:Exception){showRecovery("dashboard initialization",e)}
     }
@@ -239,7 +248,8 @@ class UpstreamActivity : Activity() {
         if(Build.VERSION.SDK_INT>=30){window.setDecorFitsSystemWindows(false);window.insetsController?.apply{hide(WindowInsets.Type.systemBars());systemBarsBehavior=WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE}}
         else window.decorView.systemUiVisibility = 5894
     }
-    override fun onResume(){super.onResume();runCatching{immersive()};installedCache=null;if(::scene.isInitialized){awards.refreshLegacy();scene.clearArtwork();scene.requestFocus();runCatching{updater.resumeInstaller()};scene.postDelayed({if(!isFinishing&&!isDestroyed&&!recoveryMode)runCatching{updater.check(false)}},6000)}}
+    override fun onResume(){super.onResume();dashboardForeground=true;runCatching{immersive()};installedCache=null;if(::scene.isInitialized){awards.refreshLegacy();scene.clearArtwork();scene.requestFocus();runCatching{updater.resumeInstaller()};startupHandler.removeCallbacks(entryUpdate);startupHandler.postDelayed(entryUpdate,1800)}}
+    override fun onPause(){dashboardForeground=false;startupHandler.removeCallbacks(entryUpdate);runCatching{updater.setForeground(false)};super.onPause()}
     override fun onWindowFocusChanged(hasFocus:Boolean){super.onWindowFocusChanged(hasFocus);if(hasFocus)runCatching{immersive()}}
     private fun chooseZip(){
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{

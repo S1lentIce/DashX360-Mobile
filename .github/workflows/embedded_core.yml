@@ -1,11 +1,7 @@
 name: Experimental embedded Xbox 360 core (ARM64)
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/embedded_core.yml'
-      - 'app/src/main/java/com/zivvoz/dashx360/NativeDiscActivity.kt'
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -39,6 +35,18 @@ jobs:
           printf 'sdk.dir=%s\ncmake.dir=%s/cmake/3.30.3\n' "$ANDROID_HOME" "$ANDROID_HOME" > local.properties
           chmod +x gradlew
           ./gradlew :emulator-core:assembleRelease --no-daemon --max-workers=2
+      - name: Export native core
+        run: |
+          mkdir -p core-export
+          cp "$RUNNER_TEMP/xendroid/emulator-core/build/outputs/aar/emulator-core-release.aar" core-export/xendroid-core.aar
+          unzip -l core-export/xendroid-core.aar | grep 'jni/arm64-v8a/libe.so'
+          unzip -l core-export/xendroid-core.aar | grep 'classes.jar'
+          cp "$RUNNER_TEMP/xendroid/emulator-core/src/main/cpp/xenia/LICENSE" core-export/Xenia-LICENSE.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xendroid-native-aar
+          path: core-export/
+          if-no-files-found: error
       - name: Prepare DashX360 scene and native AAR
         run: |
           mkdir -p app/libs

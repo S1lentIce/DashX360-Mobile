@@ -30,13 +30,15 @@ class ReleaseUpdater(private val activity:Activity) {
     private val worker=Executors.newSingleThreadExecutor()
     private val busy=AtomicBoolean(false)
     private val prefs=activity.getSharedPreferences("updater",0)
-    private val api="https://api.github.com/repos/S1lentIce/DashX360-Mobile/releases?per_page=30"
+    private val api="https://api.github.com/repos/S1lentIce/DashX360-Mobile/releases?per_page=10"
     private val prefix="https://github.com/S1lentIce/DashX360-Mobile/releases/download/"
     private val directory by lazy{File(activity.cacheDir,"updates").apply{mkdirs()}}
     private val apk by lazy{File(directory,"DashX360.apk")}
     private data class Update(val code:Long,val name:String,val url:String,val hash:String,val signer:String,val preview:Boolean,val notes:String)
     private var selected:Update?=null
     private var pendingPermission=false
+    private var foreground=false
+    private var pendingNotice:Update?=null
     private var dialog:AlertDialog?=null
     private var detail:TextView?=null
     private var progress:ProgressBar?=null
@@ -55,6 +57,19 @@ class ReleaseUpdater(private val activity:Activity) {
     private fun version():Long=activity.packageManager.getPackageInfo(activity.packageName,0).let{if(Build.VERSION.SDK_INT>=28)it.longVersionCode else it.versionCode.toLong()}
     private fun versionName()=activity.packageManager.getPackageInfo(activity.packageName,0).versionName?:"Unknown"
     fun close(){cancelled.set(true);worker.shutdownNow();dialog?.dismiss();dialog=null}
+    fun setForeground(value:Boolean){
+        foreground=value
+        if(value)pendingNotice?.let{pendingNotice=null;present(it)}
+    }
+    private fun present(update:Update){
+        if(!foreground){pendingNotice=update;return}
+        if(dialog?.isShowing==true)return
+        selected=update;openPanel()
+        val installed=runCatching{signatures(null)}.getOrDefault(emptySet())
+        if(update.signer !in installed){mismatch(update);return}
+        notes?.text=update.notes
+        state("Version "+update.name+" is available"+(if(update.preview) " (preview)." else "."),"Download & install",{download(update)},back="Later")
+    }
     private fun openPanel(){
         if(dialog?.isShowing==true)return
         val content=LinearLayout(activity).apply{
@@ -95,6 +110,10 @@ class ReleaseUpdater(private val activity:Activity) {
             val r=releases.optJSONObject(i)?:continue;if(r.optBoolean("draft"))continue
             val assets=r.optJSONArray("assets")?:continue
             val list=(0 until assets.length()).mapNotNull{assets.optJSONObject(it)}
+            val tag=r.optString("tag_name").removePrefix("v").removeSuffix("-preview")
+            val currentName=versionName().split(".").map{it.toIntOrNull()?:0}
+            val target=tag.split(".").map{it.toIntOrNull()?:0}
+            if(target.size==3&&currentName.size==3&&(target[0]*1000000L+target[1]*1000L+target[2])<(currentName[0]*1000000L+currentName[1]*1000L+currentName[2]))continue
             val meta=list.firstOrNull{it.optString("name")=="update.json"}?:continue
             val url=meta.optString("browser_download_url");if(!url.startsWith(prefix))continue
             runCatching{
@@ -108,7 +127,7 @@ class ReleaseUpdater(private val activity:Activity) {
     fun check(manual:Boolean){
         if(worker.isShutdown||!busy.compareAndSet(false,true))return
         val now=System.currentTimeMillis()
-        if(!manual&&(dialog?.isShowing==true||pendingPermission||now-prefs.getLong("last",0)<900000L)){busy.set(false);return}
+        if(!manual&&(dialog?.isShowing==true||pendingPermission)){busy.set(false);return}
         cancelled.set(false)
         if(manual)checking()
         worker.execute{
@@ -118,20 +137,15 @@ class ReleaseUpdater(private val activity:Activity) {
                 val current=version()
                 val latest=all.firstOrNull{it.code>current}
                 if(latest==null){
-                    if(manual)ui{state(if(all.isEmpty())"No releases with verified update metadata were found." else "Your DashX360 is up to date.","Check again",{check(true)})}
+                    if(manual)ui{state("No newer release with verified update metadata was found.","Check again",{check(true)})}
                     return@execute
                 }
                 val installed=signatures(null)
                 val update=all.firstOrNull{it.code>current&&it.signer in installed}?:latest
-                if(!manual&&prefs.getLong("notified_code",-1)==update.code)return@execute
-                prefs.edit().putLong("notified_code",update.code).apply()
-                ui{
-                    if(cancelled.get())return@ui
-                    selected=update;openPanel()
-                    if(update.signer !in installed){mismatch(update);return@ui}
-                    notes?.text=update.notes
-                    state("Version "+update.name+" is available"+(if(update.preview) " (preview)." else "."),"Download & install",{download(update)})
-                }
+                ui{if(!cancelled.get()){
+                    if(manual){selected=update;openPanel();if(update.signer !in installed)mismatch(update)else{notes?.text=update.notes;state("Version "+update.name+" is available","Download & install",{download(update)},back="Later")}}
+                    else present(update)
+                }}
             }catch(e:Exception){android.util.Log.w("DashX360Update","Update check failed",e);if(manual&&!cancelled.get())ui{state("Could not check for updates. Check your connection.","Retry",{check(true)})}}
             finally{if(!cancelled.get())prefs.edit().putLong("last",now).apply();busy.set(false)}
         }

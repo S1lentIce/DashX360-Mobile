@@ -57,9 +57,13 @@ class CoverCatalog(context:Context){
         val list=all()
         val id=explicitId.takeIf{it.matches(Regex("[0-9A-Fa-f]{8}"))}
             ?:Regex("(?i)(?<![0-9a-f])[0-9a-f]{8}(?![0-9a-f])").find(name)?.value
-        if(id!=null){return list.firstOrNull{it.optString("id").equals(id,true)}}
+        if(id!=null){return list.firstOrNull{it.optString("id").equals(id,true)}?:list.firstOrNull{entry->val ids=entry.optJSONArray("alternative_id");ids!=null&&(0 until ids.length()).any{ids.optString(it).equals(id,true)}}}
         val q=normalize(clean(name));if(q.length<3)return null
-        return list.filter{normalize(it.optString("title"))==q}.singleOrNull()
+        val matches=list.filter{normalize(it.optString("title"))==q}
+        if(matches.size==1)return matches.first()
+        // If distinct editions share a name, require a unique original box-art URL.
+        val withArt=matches.filter{!it.isNull("boxart")&&it.optString("boxart").isNotBlank()}
+        return if(withArt.isNotEmpty()&&withArt.map{it.optString("boxart")}.distinct().size==1)withArt.first()else null
     }
     fun search(name:String):List<JSONObject>{
         val q=normalize(clean(name));if(q.length<2)return emptyList()
@@ -67,7 +71,8 @@ class CoverCatalog(context:Context){
     }
     fun download(entry:JSONObject,dest:File):Boolean{
         val id=entry.optString("id").uppercase(Locale.ROOT);require(id.matches(Regex("[0-9A-F]{8}")))
-        val raw=fetch(base+"titles/"+id+"/artwork/boxart.jpg",8*1024*1024)
+        val path="titles/"+id+"/artwork/boxart.jpg"
+        val raw=runCatching{fetch("https://xenia-manager.github.io/x360db/"+path,8*1024*1024)}.getOrElse{fetch(base+path,8*1024*1024)}
         val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
         BitmapFactory.decodeByteArray(raw,0,raw.size,bounds)
         require(bounds.outWidth>0&&bounds.outHeight>0)
