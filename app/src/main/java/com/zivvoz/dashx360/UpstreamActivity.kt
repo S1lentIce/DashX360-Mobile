@@ -36,6 +36,25 @@ import kotlin.math.min
 /** Source-backed WPF Metro layout adapter. No Windows code is executed. */
 class UpstreamActivity : Activity() {
     private lateinit var scene: MetroScene
+    private var recoveryMode=false
+    private var bootEnd:(()->Unit)?=null
+    private var startupHandler=android.os.Handler(android.os.Looper.getMainLooper())
+    private fun reportFailure(stage:String,error:Throwable){
+        android.util.Log.e("DashX360",stage,error)
+        runCatching { File(filesDir,"last-startup-error.txt").writeText(stage+"\n"+android.util.Log.getStackTraceString(error)) }
+    }
+    private fun showRecovery(stage:String,error:Throwable){
+        reportFailure(stage,error)
+        recoveryMode=true
+        runCatching{bootVideo?.stopPlayback()};bootVideo=null;bootEnd=null
+        val panel=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER;setPadding(24,12,24,12);setBackgroundColor(0xFF3C4143.toInt())}
+        panel.addView(TextView(this).apply{text="DashX360 recovery";textSize=24f;setTextColor(Color.WHITE)})
+        panel.addView(TextView(this).apply{text=stage+": "+(error.message?:error.javaClass.simpleName);setTextColor(Color.WHITE);setMaxLines(5)})
+        panel.addView(android.widget.Button(this).apply{text="Copy diagnostic";setOnClickListener{val cb=getSystemService(android.content.ClipboardManager::class.java);cb.setPrimaryClip(android.content.ClipData.newPlainText("DashX360",runCatching{File(filesDir,"last-startup-error.txt").readText()}.getOrDefault(error.toString())))}})
+        panel.addView(android.widget.Button(this).apply{text="Retry dashboard (safe mode)";setOnClickListener{prefs.edit().putBoolean("startup_pending",true).apply();recreate()}})
+        panel.addView(android.widget.Button(this).apply{text="Android settings";setOnClickListener{startActivity(Intent(Settings.ACTION_SETTINGS))}})
+        setContentView(panel)
+    }
     private val updater by lazy { ReleaseUpdater(this) }
     private val artwork by lazy { File(filesDir, "upstream-art") }
     private val prefs by lazy { getSharedPreferences("upstream", MODE_PRIVATE) }
@@ -100,11 +119,13 @@ class UpstreamActivity : Activity() {
     private val coverRequest=361
     private val upstreamZip="https://codeload.github.com/ZivvoZ/dashx360/zip/7d92705cf2131e6159120cfa5ae10736ddfabf68"
     private fun playSound(name:String){
-        if(!prefs.getBoolean("sounds",true))return
+        if(recoveryMode||!runCatching{prefs.getBoolean("sounds",true)}.getOrDefault(true))return
         val id=soundIds[name] ?: return
-        if(id in readySounds)pool?.play(id,.75f,.75f,1,0,1f)
+        if(id in readySounds)runCatching{pool?.play(id,.75f,.75f,1,0,1f)}
     }
     private fun boot(){
+        if(recoveryMode){scene.startLoading();return}
+        if(bootVideo!=null)return
         val videoFile=File(artwork,"Boot/Boot Screen.mp4")
         if(!videoFile.isFile){scene.startLoading();return}
         val root=FrameLayout(this)
@@ -118,21 +139,21 @@ class UpstreamActivity : Activity() {
         var ended=false
         fun end(){
             if(ended)return
-            ended=true;video.stopPlayback();root.removeView(video);bootVideo=null
+            ended=true;runCatching{video.stopPlayback()};root.removeView(video);bootVideo=null;bootEnd=null
             scene.requestFocus();scene.startLoading()
         }
-        video.setVideoPath(videoFile.path)
+        bootEnd={end()}
         video.setOnCompletionListener{end()}
         video.setOnErrorListener{_,_,_->end();true}
-        video.setOnPreparedListener{it.start()}
+        video.setOnPreparedListener{runCatching{it.start()}.onFailure{e->reportFailure("boot playback",e);end()}}
+        runCatching{video.setVideoPath(videoFile.path)}.onFailure{reportFailure("boot video",it);end();return}
         video.setOnTouchListener{_,e->if(e.action==MotionEvent.ACTION_UP)end();true}
         video.postDelayed({if(!ended && !video.isPlaying)end()},5000)
         video.postDelayed({if(!ended)end()},30000)
     }
     override fun dispatchKeyEvent(event:KeyEvent):Boolean{
         if(bootVideo!=null && event.action==KeyEvent.ACTION_DOWN){
-            val v=bootVideo!!;v.stopPlayback();(v.parent as? android.view.ViewGroup)?.removeView(v)
-            bootVideo=null;scene.requestFocus();scene.startLoading();return true
+            bootEnd?.invoke();return true
         }
         return super.dispatchKeyEvent(event)
     }
@@ -159,30 +180,36 @@ class UpstreamActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        immersive()
-        val data = runCatching { assets.open("upstream/metro.json").bufferedReader().use { JSONObject(it.readText()) } }.getOrNull()
-        if(data == null) {
-            AlertDialog.Builder(this).setTitle("Upstream layout missing")
-                .setMessage("Generate the original XAML scene with tools/import_upstream.py before building.")
-                .setPositiveButton("Close"){_,_->finish()}.setCancelable(false).show()
-            return
-        }
-        scene=MetroScene(data)
-        setContentView(scene)
-        preloadSounds()
-        boot()
-        scene.postDelayed({if(!isFinishing)updater.check(false)},12000)
-        if(!File(artwork,"Boot/Boot Screen.mp4").isFile) scene.postDelayed({if(!isFinishing)artworkDialog()},1900)
+        recoveryMode=runCatching{prefs.getBoolean("startup_pending",false)}.getOrDefault(false)
+        prefs.edit().putBoolean("startup_pending",true).commit()
+        try {
+            runCatching{immersive()}.onFailure{reportFailure("immersive",it)}
+            val data=assets.open("upstream/metro.json").bufferedReader().use{JSONObject(it.readText())}
+            scene=MetroScene(data)
+            setContentView(scene)
+            scene.requestFocus()
+            // Let the first dashboard frame complete before optional media or network work.
+            scene.postDelayed({
+                if(isFinishing||isDestroyed)return@postDelayed
+                if(!recoveryMode){
+                    runCatching{preloadSounds()}.onFailure{reportFailure("audio initialization",it)}
+                    runCatching{boot()}.onFailure{reportFailure("boot initialization",it);scene.startLoading()}
+                }
+                else Toast.makeText(this,"Safe startup: optional boot media skipped",Toast.LENGTH_LONG).show()
+            },400)
+            scene.postDelayed({if(!isFinishing&&!isDestroyed&&!recoveryMode)runCatching{updater.check(false)}.onFailure{reportFailure("update check",it)}},15000)
+            if(!File(artwork,"Boot/Boot Screen.mp4").isFile&&!recoveryMode)scene.postDelayed({if(!isFinishing&&!isDestroyed)artworkDialog()},2300)
+        }catch(e:Exception){showRecovery("dashboard initialization",e)}
     }
-    override fun onDestroy(){updater.close();bootVideo?.stopPlayback();pool?.release();pool=null;sound?.release();sound=null;io.shutdownNow();super.onDestroy()}
+    override fun onDestroy(){startupHandler.removeCallbacksAndMessages(null);runCatching{updater.close()};runCatching{bootVideo?.stopPlayback()};runCatching{pool?.release()};pool=null;runCatching{sound?.release()};sound=null;io.shutdownNow();super.onDestroy()}
     override fun onBackPressed(){if(::scene.isInitialized)scene.onKeyDown(KeyEvent.KEYCODE_BACK,KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_BACK)) else super.onBackPressed()}
     private fun immersive() {
         if(Build.VERSION.SDK_INT>=28){val lp=window.attributes;lp.layoutInDisplayCutoutMode=WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;window.attributes=lp}
         if(Build.VERSION.SDK_INT>=30){window.setDecorFitsSystemWindows(false);window.insetsController?.apply{hide(WindowInsets.Type.systemBars());systemBarsBehavior=WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE}}
         else window.decorView.systemUiVisibility = 5894
     }
-    override fun onResume(){super.onResume(); immersive();installedCache=null;if(::scene.isInitialized)scene.requestFocus()}
-    override fun onWindowFocusChanged(hasFocus:Boolean){super.onWindowFocusChanged(hasFocus);if(hasFocus)immersive()}
+    override fun onResume(){super.onResume();runCatching{immersive()};installedCache=null;if(::scene.isInitialized)scene.requestFocus()}
+    override fun onWindowFocusChanged(hasFocus:Boolean){super.onWindowFocusChanged(hasFocus);if(hasFocus)runCatching{immersive()}}
     private fun chooseZip(){
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{
             addCategory(Intent.CATEGORY_OPENABLE); type="*/*"
@@ -292,8 +319,7 @@ class UpstreamActivity : Activity() {
         }.onFailure{Toast.makeText(this,"Cannot launch app",Toast.LENGTH_SHORT).show()}
     }
     private fun readList(key:String):List<String>{
-        val a=JSONArray(prefs.getString(key,"[]") ?: "[]")
-        return (0 until a.length()).map{a.getString(it)}
+        return runCatching{val a=JSONArray(prefs.getString(key,"[]") ?: "[]");(0 until a.length()).mapNotNull{a.optString(it,"").takeIf{v->v.isNotBlank()}}}.getOrDefault(emptyList())
     }
     private fun library(mode:String){
         val all=installed()
@@ -560,11 +586,12 @@ class UpstreamActivity : Activity() {
             c.drawText(s,x,y,paint)
         }
         private fun bitmap(path:String):Bitmap? {
+            if(recoveryMode)return null
             bitmaps.get(path)?.let{return it}
             if(path in missing||!queued.add(path))return null
             val generation=bitmapGeneration.get()
             if(io.isShutdown){queued.remove(path);return null}
-            io.execute{
+            try{io.execute{
                 val f=if(path=="profile:local")File(filesDir,"profile-picture.img") else if(path.startsWith("cover:"))coverFor(path.removePrefix("cover:"))else File(artwork,path.removePrefix("Assets/"))
                 val bmp=runCatching{
                     if(!f.isFile)return@runCatching null
@@ -578,7 +605,7 @@ class UpstreamActivity : Activity() {
                     if(bmp!=null)bitmaps.put(path,bmp)else missing.add(path)
                     queued.remove(path);postInvalidateOnAnimation()
                 }
-            }
+            }}catch(e:java.util.concurrent.RejectedExecutionException){queued.remove(path)}
             return null
         }
         private fun drawImage(c:Canvas,path:String,r:RectF,fill:Boolean,crop:JSONArray?=null){
@@ -602,12 +629,21 @@ class UpstreamActivity : Activity() {
             val y=when(o.optString("vertical")){"Top"->r.top+m(o,1);"Bottom"->r.bottom-h-m(o,3);else->r.centerY()-h/2+(m(o,1)-m(o,3))/2}
             return RectF(x,y,x+w,y+h)
         }
+        private var firstFrame=false
+        private var drawFailed=false
         override fun onDraw(c:Canvas){
             super.onDraw(c)
+            if(drawFailed)return
+            val saved=c.saveCount
+            try{render(c);if(!firstFrame&&width>0&&height>0){firstFrame=true;prefs.edit().putBoolean("startup_pending",false).apply();android.util.Log.i("DashX360","Dashboard first frame OK")}}
+            catch(e:Exception){drawFailed=true;reportFailure("dashboard rendering",e);post{if(!isFinishing&&!isDestroyed)showRecovery("dashboard rendering",e)}}
+            finally{c.restoreToCount(saved)}
+        }
+        private fun render(c:Canvas){
             if(width<=0||height<=0)return
             scale=min(width/1280f,height/720f);ox=(width-1280*scale)/2;oy=(height-720*scale)/2
-            val full=prefs.getBoolean("full",true)
-            val theme=prefs.getInt("theme",0)
+            val full=runCatching{prefs.getBoolean("full",true)}.getOrDefault(true)
+            val theme=runCatching{prefs.getInt("theme",0)}.getOrDefault(0)
             val key="$width:$height:$theme"
             if(bg==null||bgKey!=key){
                 val stops=data.getJSONArray("background")
@@ -634,7 +670,7 @@ class UpstreamActivity : Activity() {
                 val h=headers.getJSONObject(i)
                 text(c,h.getString("text"),h.f("x"),143f,30f,if(i==tab) Color.WHITE else 0x88FFFFFF.toInt())
             }
-            text(c,prefs.getString("gamertag","Player One") ?: "Player One",935f,70f,22f)
+            text(c,runCatching{prefs.getString("gamertag","Player One")}.getOrNull() ?: "Player One",935f,70f,22f)
             text(c,gamerScore().toString()+" G",935f,94f,16f)
             (bitmap("profile:local")?:bitmap("Assets/Profile/profilepicture.jpg"))?.let{paint.color=Color.WHITE;c.drawBitmap(it,null,RectF(875f,47f,925f,97f),paint)}
             if(outgoingTab>=0 && tabProgress<1f){

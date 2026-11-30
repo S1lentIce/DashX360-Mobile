@@ -36,9 +36,45 @@ jobs:
           name: DashX360-unsigned-release
           path: app/build/outputs/apk/release/*-unsigned.apk
           if-no-files-found: error
+  smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DashX360-upstream-port-debug
+          path: debug
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Start app on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: false
+          script: |
+            adb install -r debug/*.apk
+            adb logcat -c
+            adb shell am start -W -n com.zivvoz.dashx360/.UpstreamActivity
+            sleep 8
+            adb shell pidof com.zivvoz.dashx360
+            adb logcat -d -s DashX360 AndroidRuntime > smoke.log
+            cat smoke.log
+            grep -q "Dashboard first frame OK" smoke.log
+            if grep -q "FATAL EXCEPTION" smoke.log; then exit 1; fi
+            if grep -q "dashboard rendering" smoke.log; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: startup-smoke-log
+          path: smoke.log
   publish:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: build
+    needs: [build, smoke]
     runs-on: ubuntu-latest
     permissions:
       contents: write

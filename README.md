@@ -23,3 +23,6 @@ The updater checks daily on startup and manually via Settings/Guide. Only stable
 GitHub Actions builds debug and unsigned release APKs. For local builds, fetch the pinned upstream source separately and run python3 tools/import_upstream.py /path/to/upstream app/src/main/assets/upstream/metro.json, then gradle assembleDebug.
 
 The initial unrelated Blades prototype is removed from active source; Git history is preserved.
+
+## v0.4.1 startup hotfix
+Optional boot media/audio/update checks are deferred; malformed preference lists are handled; a failed startup has a diagnostic screen and safe-mode retry without clearing user data. CI now requires an Android emulator launch smoke test before publishing. Root cause on the reported phone remains unconfirmed until logs or a device retest are available.
