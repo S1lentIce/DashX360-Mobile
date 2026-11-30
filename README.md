@@ -35,3 +35,6 @@ The Xbox 360 virtual disc library imports user-owned ISO/XEX/ZAR files into app-
 
 ## v0.5.1
 Update discovery scans stable and preview releases with SHA-256 and signer metadata. Compatible signing certificates are preferred; incompatible ones show a migration notice. Existing previews cannot discover these new releases until upgraded manually once. Permanent signing requires tools/setup-signing.ps1 run locally by the owner, then a workflow run on main. Never regenerate or expose the key; back up data before uninstalling. The virtual tray now persists inserted discs and supports play/eject. Native CI explicitly installs Android command-line tools.
+
+## v0.5.2 — Virtual library and local achievements
+Persistent launcher-only achievements with dated unlocks and cumulative gamerscore, migration from previous local app/pin milestones, disc cover import, disc options via controller X or long press, storage checks and determinate import progress. Xbox Live and game-native achievements remain unimplemented. Native CI overrides obsolete SDK tools package. Native ARM64 compatibility is still experimental. Permanent APK signing remains owner-configured.

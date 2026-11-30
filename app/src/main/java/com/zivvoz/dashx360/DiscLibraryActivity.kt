@@ -5,6 +5,9 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import android.app.ProgressDialog
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -26,6 +29,44 @@ class DiscLibraryActivity:Activity(){
     private val folder by lazy{File(getExternalFilesDir(null)?:filesDir,"virtual-discs").apply{mkdirs()}}
     private lateinit var column:LinearLayout
     private var working=false
+    private var activeProgress:ProgressDialog?=null
+    private var pendingCover:String?=null
+    private val awards by lazy{LocalAchievements(this)}
+    private val covers by lazy{File(filesDir,"disc-covers").apply{mkdirs()}}
+    private fun coverFile(id:String)=File(covers,id+".jpg")
+    private fun notifyAward(id:String){awards.unlock(id)?.let{Toast.makeText(this,"Achievement unlocked: "+it.title+" • "+it.points+" G",Toast.LENGTH_LONG).show()}}
+    private fun requestCover(id:String){pendingCover=id;startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="image/*";addCategory(Intent.CATEGORY_OPENABLE)},502)}
+    private fun showOptions(item:JSONObject){
+        val id=item.optString("file");val name=item.optString("name");val file=File(folder,id)
+        AlertDialog.Builder(this).setTitle(name).setItems(arrayOf("Play disc","Insert without playing","Change cover","Rename","Game details","Remove imported copy")){_,i->
+            when(i){
+                0->play(item)
+                1->{prefs.edit().putString("inserted",id).apply();render()}
+                2->requestCover(id)
+                3->{val field=EditText(this).apply{setText(name)};AlertDialog.Builder(this).setTitle("Rename").setView(field).setPositiveButton("Save"){_,_->val n=field.text.toString().trim().take(100);if(n.isNotBlank()){save(discs().map{if(it.optString("file")==id)it.put("name",n)else it});render()}}.setNegativeButton("Cancel",null).show()}
+                4->AlertDialog.Builder(this).setTitle(name).setMessage("Format: "+file.extension.uppercase()+"\nSize: "+android.text.format.Formatter.formatFileSize(this,file.length())+"\n"+(if(file.exists())"Local copy available" else "File missing")+"\n"+(if(coreReady())"Experimental core available" else "Native core not included")).setPositiveButton("Back",null).show()
+                5->AlertDialog.Builder(this).setTitle("Remove imported copy?").setMessage("Your original file is not deleted.").setPositiveButton("Remove"){_,_->if(file.exists()&&!file.delete()){Toast.makeText(this,"Unable to delete local copy",Toast.LENGTH_SHORT).show();return@setPositiveButton};coverFile(id).delete();save(discs().filter{it.optString("file")!=id});if(tray==id)prefs.edit().remove("inserted").apply();render()}.setNegativeButton("Cancel",null).show()
+            }
+        }.setNegativeButton("Back",null).show()
+    }
+    private fun importCover(uri:Uri,id:String){
+        if(working||discs().none{it.optString("file")==id})return
+        working=true
+        io.execute{
+            val tmp=File(covers,id+".tmp")
+            val ok=runCatching{
+                val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                contentResolver.openInputStream(uri)!!.use{BitmapFactory.decodeStream(it,null,bounds)}
+                require(bounds.outWidth>0&&bounds.outHeight>0)
+                var sample=1
+                while(bounds.outWidth/sample>768||bounds.outHeight/sample>1024)sample*=2
+                val bitmap=contentResolver.openInputStream(uri)!!.use{BitmapFactory.decodeStream(it,null,BitmapFactory.Options().apply{inSampleSize=sample})}?:error("Invalid picture")
+                try{tmp.outputStream().use{require(bitmap.compress(Bitmap.CompressFormat.JPEG,88,it))};require(tmp.renameTo(coverFile(id)))}finally{bitmap.recycle()}
+            }.isSuccess
+            tmp.delete()
+            runOnUiThread{working=false;if(!isFinishing&&!isDestroyed){if(ok){notifyAward("custom_cover");render()}else Toast.makeText(this,"Cover could not be imported",Toast.LENGTH_LONG).show()}}
+        }
+    }
     private val tray get()=prefs.getString("inserted","")?: ""
     private fun inserted():JSONObject?=discs().firstOrNull{it.optString("file")==tray}
     private fun play(item:JSONObject){
@@ -51,7 +92,7 @@ class DiscLibraryActivity:Activity(){
         fun button(label:String,action:()->Unit){bar.addView(Button(this).apply{text=label;isAllCaps=false;setOnClickListener{action()}})}
         button("Insert disc"){if(!working)startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="*/*";addCategory(Intent.CATEGORY_OPENABLE)},501)}
         button("Play disc"){inserted()?.let{play(it)}?:Toast.makeText(this,"Insert a disc first",Toast.LENGTH_SHORT).show()}
-        button("Eject"){prefs.edit().remove("inserted").apply();render()}
+        button("Eject"){if(inserted()!=null){prefs.edit().remove("inserted").apply();notifyAward("first_eject");render()}}
         button("System info"){AlertDialog.Builder(this).setTitle("Xbox 360 compatibility").setMessage("ARM64: "+Build.SUPPORTED_ABIS.joinToString()+"\nAndroid: "+Build.VERSION.SDK_INT+"\nVulkan: "+packageManager.hasSystemFeature("android.hardware.vulkan.version")+"\nCore: "+(if(coreReady())"included (experimental)" else "not bundled")).setPositiveButton("OK",null).show()}
         button("Back"){finish()}
         column.addView(bar)
@@ -60,10 +101,14 @@ class DiscLibraryActivity:Activity(){
             val name=item.optString("name");val file=File(folder,item.getString("file"))
             val card=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(9,9,9,9);background=android.graphics.drawable.GradientDrawable().apply{setColor(0xFFF4F4F4.toInt());setStroke(2,0xFFB8B8B8.toInt())};isFocusable=true;isClickable=true;setOnFocusChangeListener{v,focused->v.animate().scaleX(if(focused)1.05f else 1f).scaleY(if(focused)1.05f else 1f).setDuration(160).start()}}
             card.addView(TextView(this).apply{text="XBOX 360";textSize=17f;gravity=Gravity.CENTER;setTextColor(Color.WHITE);setBackgroundColor(0xFF028D02.toInt())},LinearLayout.LayoutParams(-1,36))
-            card.addView(TextView(this).apply{text="◉";gravity=Gravity.CENTER;textSize=56f;setTextColor(0xFF777777.toInt())},LinearLayout.LayoutParams(-1,0,1f))
+            val cover=coverFile(item.optString("file"))
+            val image=if(cover.isFile)BitmapFactory.decodeFile(cover.path,BitmapFactory.Options().apply{inSampleSize=2})else null
+            if(image!=null)card.addView(ImageView(this).apply{setImageBitmap(image);scaleType=ImageView.ScaleType.CENTER_CROP},LinearLayout.LayoutParams(-1,0,1f))
+            else card.addView(TextView(this).apply{text="◉";gravity=Gravity.CENTER;textSize=56f;setTextColor(0xFF777777.toInt())},LinearLayout.LayoutParams(-1,0,1f))
             card.addView(TextView(this).apply{text=name;setTextColor(0xFF333333.toInt());maxLines=3;textSize=16f})
             card.setOnClickListener{play(item)}
-            card.setOnLongClickListener{AlertDialog.Builder(this).setTitle(name).setItems(arrayOf("Rename","Remove imported copy")){_,i->if(i==0){val input=EditText(this).apply{setText(name)};AlertDialog.Builder(this).setTitle("Rename").setView(input).setPositiveButton("Save"){_,_->save(discs().map{if(it.optString("file")==item.optString("file"))it.put("name",input.text.toString().take(100))else it});render()}.show()}else AlertDialog.Builder(this).setTitle("Remove disc copy?").setMessage("Your original file is not deleted.").setPositiveButton("Remove"){_,_->file.delete();save(discs().filter{it.optString("file")!=item.optString("file")});render()}.setNegativeButton("Cancel",null).show()}.show();true}
+            card.setOnLongClickListener{showOptions(item);true}
+            card.setOnKeyListener{_,key,event->if(key==KeyEvent.KEYCODE_BUTTON_X&&event.action==KeyEvent.ACTION_DOWN){showOptions(item);true}else false}
             strip.addView(card,LinearLayout.LayoutParams(dp(156),dp(216)).apply{setMargins(dp(5),dp(5),dp(5),dp(5))})
         }
         if(discs().isEmpty())strip.addView(TextView(this).apply{text="No discs. Select Insert disc to add your own ISO or XEX.";setTextColor(Color.WHITE);textSize=20f;setPadding(15,35,15,20)})
@@ -71,23 +116,29 @@ class DiscLibraryActivity:Activity(){
     }
     override fun onActivityResult(request:Int,result:Int,data:Intent?){
         super.onActivityResult(request,result,data);val uri=data?.data?:return
-        if(request!=501||result!=RESULT_OK||working)return
+        if(result!=RESULT_OK||working)return
+        if(request==502){val id=pendingCover?:return;pendingCover=null;importCover(uri,id);return}
+        if(request!=501)return
         val name=contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use{if(it.moveToFirst())it.getString(0)else null}?: "disc"
         val ext=name.substringAfterLast('.',"").lowercase()
         if(ext !in listOf("iso","xex","zar")){Toast.makeText(this,"Select ISO, XEX or ZAR",Toast.LENGTH_LONG).show();return}
         working=true
-        val progress=ProgressDialogCompat(this)
+        val progress=ProgressDialog(this).apply{setTitle("Inserting disc");setMessage("Copying your game to the virtual drive");setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);isIndeterminate=true;setCancelable(false);show()}
+        activeProgress=progress
+        val size=runCatching{contentResolver.query(uri,arrayOf(OpenableColumns.SIZE),null,null,null)?.use{if(it.moveToFirst()&&!it.isNull(0))it.getLong(0)else -1L}?:-1L}.getOrDefault(-1L)
         io.execute{
             val out=File(folder,UUID.randomUUID().toString()+"."+ext)
             val ok=runCatching{
-                contentResolver.openInputStream(uri)!!.use{input->out.outputStream().use{dest->val buf=ByteArray(1024*1024);while(true){if(Thread.currentThread().isInterrupted)error("Cancelled");val n=input.read(buf);if(n<0)break;dest.write(buf,0,n)}}}
+                if(size>0)require(folder.usableSpace>size+64L*1024*1024)
+                var copied=0L;var last=-1
+                contentResolver.openInputStream(uri)!!.use{input->out.outputStream().use{dest->val buf=ByteArray(1024*1024);while(true){if(Thread.currentThread().isInterrupted)error("Cancelled");val n=input.read(buf);if(n<0)break;dest.write(buf,0,n);copied+=n;if(size>0){val percent=(copied*100/size).toInt().coerceIn(0,100);if(percent!=last){last=percent;runOnUiThread{if(!isDestroyed&&progress.isShowing){progress.isIndeterminate=false;progress.max=100;progress.progress=percent}}}}}}}
+                if(size>0)require(copied==size)
                 require(out.length()>0)
             }.isSuccess
             if(!ok)out.delete()
             if(ok){save(discs()+JSONObject().put("name",name.substringBeforeLast('.')).put("file",out.name));prefs.edit().putString("inserted",out.name).apply()}
-            runOnUiThread{working=false;if(!isDestroyed&&!isFinishing){progress.close();render();Toast.makeText(this,if(ok)"Disc inserted" else "Import failed: check available storage",Toast.LENGTH_LONG).show()}}
+            runOnUiThread{working=false;if(!isDestroyed&&!isFinishing){progress.dismiss();activeProgress=null;if(ok){notifyAward("first_disc");if(discs().size>=3)notifyAward("disc_collection")};render();Toast.makeText(this,if(ok)"Disc inserted" else "Import failed: check available storage",Toast.LENGTH_LONG).show()}}
         }
     }
-    override fun onDestroy(){io.shutdownNow();super.onDestroy()}
-    private class ProgressDialogCompat(a:Activity){private val dialog=AlertDialog.Builder(a).setTitle("Inserting disc").setMessage("Copying your game to the private library. Large discs require free storage.").setCancelable(false).show();fun close(){dialog.dismiss()}}
+    override fun onDestroy(){activeProgress?.dismiss();activeProgress=null;io.shutdownNow();super.onDestroy()}
 }
