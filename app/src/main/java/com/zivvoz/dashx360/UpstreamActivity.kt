@@ -180,6 +180,7 @@ class UpstreamActivity : Activity() {
         else window.decorView.systemUiVisibility = 5894
     }
     override fun onResume(){super.onResume(); immersive();installedCache=null;if(::scene.isInitialized)scene.requestFocus()}
+    override fun onWindowFocusChanged(hasFocus:Boolean){super.onWindowFocusChanged(hasFocus);if(hasFocus)immersive()}
     private fun chooseZip(){
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{
             addCategory(Intent.CATEGORY_OPENABLE); type="*/*"
@@ -380,6 +381,7 @@ class UpstreamActivity : Activity() {
         private var axisAt=0L
         private var repeatAxis=0L
         private var swipe=false
+        private val pageStride=960f
         private val typeface=Typeface.create("sans-serif-light",Typeface.NORMAL)
         private val lists=java.util.IdentityHashMap<JSONObject,MutableMap<String,List<JSONObject>>>()
         private val missing=ConcurrentHashMap.newKeySet<String>()
@@ -394,7 +396,7 @@ class UpstreamActivity : Activity() {
         }
         private fun axisMove(axis:Int){if(libMode!=null){if(abs(axis)==1)selectLibrary(libSelected+axis)}else if(abs(axis)==1)move(axis,0)else move(0,axis/2)}
         override fun onGenericMotionEvent(e:MotionEvent):Boolean{
-            if(e.action!=MotionEvent.ACTION_MOVE || e.source and InputDevice.SOURCE_JOYSTICK!=InputDevice.SOURCE_JOYSTICK)return super.onGenericMotionEvent(e)
+            if(e.action!=MotionEvent.ACTION_MOVE || (e.source and InputDevice.SOURCE_JOYSTICK)!=InputDevice.SOURCE_JOYSTICK)return super.onGenericMotionEvent(e)
             val hx=e.getAxisValue(MotionEvent.AXIS_HAT_X);val hy=e.getAxisValue(MotionEvent.AXIS_HAT_Y)
             val x=if(abs(hx)>.5f)hx else e.getAxisValue(MotionEvent.AXIS_X)
             val y=if(abs(hy)>.5f)hy else e.getAxisValue(MotionEvent.AXIS_Y)
@@ -407,7 +409,7 @@ class UpstreamActivity : Activity() {
         override fun onDetachedFromWindow(){removeCallbacks(held);lastAxis=0;animation?.cancel();focusAnimation?.cancel();scrollAnim?.cancel();super.onDetachedFromWindow()}
         private fun transition(to:Int,initial:Float=0f){
             if(to==tab)return
-            animation?.cancel();outgoingTab=tab;direction=if(to>tab)1 else -1;tab=to;selected=0
+            slide=0f;swipe=false;animation?.cancel();outgoingTab=tab;direction=if(to>tab)1 else -1;tab=to;selected=0
             tabProgress=initial.coerceIn(0f,.85f)
             animation=ValueAnimator.ofFloat(tabProgress,1f).apply{duration=(310*(1-tabProgress)).toLong().coerceAtLeast(90);interpolator=DecelerateInterpolator(1.5f);addUpdateListener{tabProgress=it.animatedValue as Float;if(tabProgress>=.999f)outgoingTab=-1;postInvalidateOnAnimation()};start()}
             animateFocus();playSound(if(direction<0)"08. Page Left.mp3" else "09. Page Right.mp3")
@@ -424,14 +426,14 @@ class UpstreamActivity : Activity() {
         private val iconCache=android.util.LruCache<String,Bitmap>(64)
         private fun ease(t:Float)=1f-(1f-t)*(1f-t)*(1f-t)
         fun startLoading(){loadingAt=SystemClock.uptimeMillis();invalidate();postDelayed({playSound("startup-after-loading.wav")},1310)}
-        private fun animateSlide(from:Float){animation?.cancel();animation=ValueAnimator.ofFloat(from,0f).apply{duration=260;interpolator=DecelerateInterpolator();addUpdateListener{slide=it.animatedValue as Float;invalidate()};start()}}
+        private fun animateSlide(from:Float){animation?.cancel();outgoingTab=-1;tabProgress=1f;animation=ValueAnimator.ofFloat(from,0f).apply{duration=260;interpolator=DecelerateInterpolator();addUpdateListener{slide=it.animatedValue as Float;invalidate()};start()}}
         private fun animateFocus(){focusAnimation?.cancel();focusAnimation=ValueAnimator.ofFloat(1f,1.07f).apply{duration=160;interpolator=DecelerateInterpolator();addUpdateListener{focusScale=it.animatedValue as Float;invalidate()};start()}}
         fun openLibrary(mode:String,items:List<Installed>){libMode=mode;libItems=items;libSelected=0;libScroll=0f;animateSlide(180f);animateFocus()}
         private fun closeLibrary(){libMode=null;animateSlide(-120f);playSound("14. Back.mp3")}
         private fun selectLibrary(i:Int){if(libItems.isEmpty())return;val next=i.coerceIn(0,libItems.lastIndex);if(next==libSelected)return;libSelected=next;val target=(libSelected*196f-392f).coerceAtLeast(0f).coerceAtMost(maxOf(0f,libItems.size*196f-1120f));scrollAnim?.cancel();scrollAnim=ValueAnimator.ofFloat(libScroll,target).apply{duration=210;interpolator=DecelerateInterpolator();addUpdateListener{libScroll=it.animatedValue as Float;postInvalidateOnAnimation()};start()};animateFocus();playSound("tile-hover.wav")}
         private fun libraryRect(i:Int)=RectF(75f+i*196f-libScroll,196f,263f+i*196f-libScroll,523f)
-        private fun appIcon(pkg:String):Bitmap?{iconCache.get(pkg)?.let{return it};return runCatching{val d=packageManager.getApplicationIcon(pkg);val b=Bitmap.createBitmap(192,192,Bitmap.Config.ARGB_8888);d.setBounds(0,0,192,192);d.draw(Canvas(b));iconCache.put(pkg,b);b}.getOrNull()}
-        private fun cover(pkg:String):Bitmap?{val key="cover:"+pkg;bitmaps.get(key)?.let{return it};val f=coverFor(pkg);if(!f.isFile)return null;val o=BitmapFactory.Options().apply{inJustDecodeBounds=true};BitmapFactory.decodeFile(f.path,o);var n=1;while(o.outWidth/n>1024||o.outHeight/n>1024)n*=2;return BitmapFactory.decodeFile(f.path,BitmapFactory.Options().apply{inSampleSize=n})?.also{bitmaps.put(key,it)}}
+        private fun appIcon(pkg:String):Bitmap?{iconCache.get(pkg)?.let{return it};val key="icon:"+pkg;if(key in missing||!queued.add(key)||io.isShutdown)return null;val generation=bitmapGeneration.get();io.execute{val b=runCatching{val d=packageManager.getApplicationIcon(pkg);val v=Bitmap.createBitmap(192,192,Bitmap.Config.ARGB_8888);d.setBounds(0,0,192,192);d.draw(Canvas(v));v}.getOrNull();if(generation==bitmapGeneration.get()){if(b!=null)iconCache.put(pkg,b)else missing.add(key);queued.remove(key);postInvalidateOnAnimation()}};return null}
+        private fun cover(pkg:String):Bitmap?=if(pkg.startsWith("dash:"))null else bitmap("cover:"+pkg)
         private fun drawLibrary(c:Canvas){
             val mode=libMode ?: return
             text(c,"⌄ show me",80f,68f,18f);text(c,when(mode){"games"->"all games";"pins"->"my pins";"recent"->"recent";else->"all apps"},80f,96f,21f)
@@ -483,7 +485,7 @@ class UpstreamActivity : Activity() {
             val generation=bitmapGeneration.get()
             if(io.isShutdown){queued.remove(path);return null}
             io.execute{
-                val f=File(artwork,path.removePrefix("Assets/"))
+                val f=if(path.startsWith("cover:"))coverFor(path.removePrefix("cover:"))else File(artwork,path.removePrefix("Assets/"))
                 val bmp=runCatching{
                     if(!f.isFile)return@runCatching null
                     val o=BitmapFactory.Options().apply{inJustDecodeBounds=true};BitmapFactory.decodeFile(f.path,o)
@@ -554,12 +556,12 @@ class UpstreamActivity : Activity() {
             }
             text(c,prefs.getString("gamertag","Player One") ?: "Player One",935f,70f,22f)
             if(outgoingTab>=0 && tabProgress<1f){
-                drawPage(c,outgoingTab,-direction*1280f*tabProgress,false)
-                drawPage(c,tab,direction*1280f*(1-tabProgress),true)
+                drawPage(c,outgoingTab,-direction*pageStride*tabProgress,false)
+                drawPage(c,tab,direction*pageStride*(1-tabProgress),true)
             }else if(swipe && slide!=0f){
                 val dir=if(slide<0)1 else -1
                 drawPage(c,tab,slide,true)
-                if(tab+dir in 0 until headers.length())drawPage(c,tab+dir,slide+dir*1280f,false)
+                if(tab+dir in 0 until headers.length())drawPage(c,tab+dir,slide+dir*pageStride,false)
             }else drawPage(c,tab,slide,true)
             if(tab==4){text(c,"Xbox Gaming  >",1050f,605f,19f)}
             footer(c,listOf(Triple("A","Select",0xFF6CB344.toInt()),Triple("B","Back",0xFFD73A3A.toInt()),Triple("X","Gaming",0xFF277DB8.toInt()),Triple("Y","Guide",0xFFE0C33C.toInt())),224f,674f)
@@ -642,7 +644,7 @@ class UpstreamActivity : Activity() {
         }
         override fun onTouchEvent(e:MotionEvent):Boolean{
             val x=(e.x-ox)/scale;val y=(e.y-oy)/scale
-            if(e.action==MotionEvent.ACTION_DOWN){downX=x;downY=y;libStartScroll=libScroll;scrollAnim?.cancel();return true}
+            if(e.action==MotionEvent.ACTION_DOWN){downX=x;downY=y;libStartScroll=libScroll;scrollAnim?.cancel();if(libMode==null&&outgoingTab>=0){animation?.cancel();outgoingTab=-1;tabProgress=1f};return true}
             if(libMode!=null){
                 if(e.action==MotionEvent.ACTION_MOVE){libScroll=(libStartScroll+downX-x).coerceIn(0f,maxOf(0f,libItems.size*196f-1120f));invalidate();return true}
                 if(e.action==MotionEvent.ACTION_UP){
@@ -655,7 +657,7 @@ class UpstreamActivity : Activity() {
             if(e.action==MotionEvent.ACTION_MOVE && abs(x-downX)>22 && abs(x-downX)>abs(y-downY)){previewDrag(x-downX);return true}
             if(e.action==MotionEvent.ACTION_CANCEL){swipe=false;animateSlide(slide);return true}
             if(e.action==MotionEvent.ACTION_UP){
-                if(swipe||abs(x-downX)>120){val d=if(x<downX)1 else -1;val target=tab+d;val initial=abs(slide)/1280f;swipe=false;val old=slide;slide=0f;if(abs(x-downX)>90 && target in 0 until headers.length())transition(target,initial)else animateSlide(old);return true}
+                if(swipe||abs(x-downX)>120){val d=if(x<downX)1 else -1;val target=tab+d;val initial=abs(slide)/pageStride;swipe=false;val old=slide;slide=0f;if(abs(x-downX)>90 && target in 0 until headers.length())transition(target,initial)else animateSlide(old);return true}
                 if(tab==4 && y in 575f..630f && x>1000){gamingHub();return true}
                 if(y in 108f..155f){
                     for(i in 0 until headers.length()){
