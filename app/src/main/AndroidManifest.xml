@@ -40,6 +40,7 @@
             </intent-filter>
         </activity>
         <activity android:name=".CloudActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
+        <activity android:name=".RecompDemoActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
         <activity android:name=".DiscLibraryActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
         <activity android:name=".NativeDiscActivity" android:exported="false" android:process=":emu" android:screenOrientation="sensorLandscape" />
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.updates" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths" /></provider>

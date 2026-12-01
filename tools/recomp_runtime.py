@@ -18,14 +18,16 @@ def fixture():
                        ins(14,4,4,-1),ins(11,0,4,0),bc(4,2,-12),
                        ins(36,3,0,0),ins(32,5,0,0),0x4e800020)
 
-def translate(code):
+def translate(code, symbol="dash_runtime", demo=False):
+    if symbol not in ("dash_runtime","dash_demo"): raise ValueError("Invalid generated symbol")
     if not code or len(code)%4 or len(code)>4096:
         raise ValueError("Invalid synthetic block size")
     words=struct.unpack(">"+"I"*(len(code)//4),code)
     if words[-1]!=0x4e800020:
         raise ValueError("Expected final blr")
-    out=["// Generated from synthetic PPC words. No host pointer conversion.",
-         'extern "C" int dash_runtime(unsigned long long* r, unsigned char* mem, unsigned long long size, unsigned budget) {',
+    out=["// Generated from synthetic PPC words. No host pointer conversion."]
+    if demo: out.append('extern "C" int dash_demo_service(unsigned long long*,unsigned char*,unsigned long long);')
+    out += [f'extern "C" int {symbol}(unsigned long long* r, unsigned char* mem, unsigned long long size, unsigned budget) {{',
          "  unsigned cr=0; unsigned long long ea=0;",
          "  if (!r || !mem) return 3;"]
     def target(i,disp):
@@ -52,6 +54,16 @@ def translate(code):
             # Compare sign-extended low 32 bits without implementation-defined signed casts.
             val=signed&0xffffffff
             out.append(f"  cr = (((r[{ra}] & 0xffffffffULL)^0x80000000ULL) < ({val}ULL^0x80000000ULL)) ? 8u : ((r[{ra}] & 0xffffffffULL)=={val}ULL ? 2u : 4u);")
+        elif demo and op==31 and (w&0x7ff)==532:
+            rb=(w>>11)&31
+            out.append(f"  r[{rt}] = r[{ra}] + r[{rb}];")
+        elif demo and op==28:
+            out.append(f"  r[{ra}] = r[{rt}] & {imm}ULL; cr = r[{ra}] ? 4u : 2u;")
+        elif demo and op==31 and rt==0 and (w&0x7ff)==0:
+            rb=(w>>11)&31
+            out.append(f"  cr = (((r[{ra}] & 0xffffffffULL)^0x80000000ULL) < ((r[{rb}] & 0xffffffffULL)^0x80000000ULL)) ? 8u : ((r[{ra}] & 0xffffffffULL)==(r[{rb}] & 0xffffffffULL) ? 2u : 4u);")
+        elif demo and w==0x44000002: # private synthetic ABI, not Xbox kernel
+            out.append("  if(dash_demo_service(r,mem,size)!=0) return 4;")
         elif op in (32,36): # lwz, stw
             out.append(f"  ea = {base} + {off}ULL;")
             out.append("  if ((ea & 3ULL) || ea > size || size-ea < 4) return 1;")

@@ -42,9 +42,11 @@ jobs:
           set -euo pipefail
           mkdir -p core-export
           python3 tools/recomp_runtime.py "$RUNNER_TEMP/recomp/runtime.cpp"
-          "$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang++" -std=c++17 -O2 -shared -fPIC -fno-exceptions -fno-rtti -nostdlib++ "$RUNNER_TEMP/recomp/runtime.cpp" tools/recomp_selftest.cpp -o core-export/libdash_recomp_test.so
+          python3 tools/recomp_demo.py "$RUNNER_TEMP/recomp/grid.cpp"
+          "$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang++" -std=c++17 -O2 -shared -fPIC -fno-exceptions -fno-rtti -nostdlib++ "$RUNNER_TEMP/recomp/runtime.cpp" "$RUNNER_TEMP/recomp/grid.cpp" tools/recomp_demo_service.cpp tools/recomp_selftest.cpp -o core-export/libdash_recomp_test.so
           readelf -h core-export/libdash_recomp_test.so | grep AArch64
           readelf -Ws core-export/libdash_recomp_test.so | grep Java_com_zivvoz_dashx360_RecompSelfTest_runNative
+          readelf -Ws core-export/libdash_recomp_test.so | grep Java_com_zivvoz_dashx360_RecompDemo_stepNative
       - name: Compile native Android library
         run: |
           cd "$RUNNER_TEMP/xendroid"

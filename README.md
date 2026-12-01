@@ -94,3 +94,6 @@ Canonicalize the Android app-data parent before verifying managed cache paths so
 
 ## v0.8.2 — Native runtime lab
 Extends the synthetic AOT translator with bounded branches/loops, CR0 comparison, aligned big-endian word memory and execution limits. Host tests execute generated C++; ARM64 JNI fixture is packaged in normal integrated APKs and can be explicitly run from Native Recomp Lab. No game runtime is available. Adds opt-in quiet native logging; keep default logs for troubleshooting. Stable XenDroid JIT is unchanged.
+
+## v0.9.0 — Hybrid execution preview
+Read-only XEX2 metadata analyzer, original Grid Runner PPC AOT demo with bounded graphics service, ARM64 JNI entrypoint and explicit JIT/AOT-demo/cloud routes in Metro Execution Center. Host and Android build tests configured. No commercial game recompilation, real Xbox kernel/Xenos translation or measured FPS gain. See docs/RECOMP-LAB.md.

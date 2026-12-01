@@ -122,7 +122,7 @@ class DiscLibraryActivity:Activity(){
     private fun showOptions(item:JSONObject){
         if(working){Toast.makeText(this,"Please finish the current library operation",Toast.LENGTH_SHORT).show();return}
         val id=item.optString("file");val name=item.optString("name");val file=File(folder,id)
-        choose(name,listOf("play" to "Play disc","insert" to "Insert without playing","image" to "Change cover","edit" to "Rename","info" to "Game details","trash" to "Remove imported copy","image" to "Search cover online","star" to "Toggle favorite","settings" to "Game settings")){i->
+        choose(name,listOf("play" to "Play disc","insert" to "Insert without playing","image" to "Change cover","edit" to "Rename","info" to "Game details","trash" to "Remove imported copy","image" to "Search cover online","star" to "Toggle favorite","settings" to "Game settings","info" to "Inspect XEX executable","play" to "Execution center")){i->
             when(i){
                 0->play(item)
                 1->{prefs.edit().putString("inserted",id).apply();render()}
@@ -131,8 +131,42 @@ class DiscLibraryActivity:Activity(){
                 4->AlertDialog.Builder(this).setTitle(name).setMessage("Title ID: "+item.optString("titleId","Unknown")+"\nPublisher: "+item.optString("publisher","Unknown")+"\nDeveloper: "+item.optString("developer","Unknown")+"\nRelease: "+item.optString("releaseDate","Unknown")+"\nFormat: "+file.extension.uppercase()+"\nSize: "+android.text.format.Formatter.formatFileSize(this,file.length())+"\n"+(if(file.exists())"Local copy available" else "File missing")+"\n"+(if(coreReady())"Experimental core available" else "Native core not included")).setPositiveButton("Back",null).show()
                 6->searchCover(item)
                 8->gameSettings(id,name)
+                9->inspectXex(item)
+                10->executionCenter(item)
                 7->{save(discs().map{if(it.optString("file")==id)it.put("favorite",!it.optBoolean("favorite"))else it});render()}
                 5->AlertDialog.Builder(this).setTitle("Remove imported copy?").setMessage("Your original file is not deleted.").setPositiveButton("Remove"){_,_->if(file.exists()&&!file.delete()){Toast.makeText(this,"Unable to delete local copy",Toast.LENGTH_SHORT).show();return@setPositiveButton};coverFile(id).delete();save(discs().filter{it.optString("file")!=id});if(tray==id)prefs.edit().remove("inserted").apply();render()}.setNegativeButton("Cancel",null).show()
+            }
+        }
+    }
+    private fun inspectXex(item:JSONObject){
+        val file=File(folder,item.optString("file"))
+        if(!file.extension.equals("xex",true)){message("XEX analyzer","Standalone XEX2 only; ISO/ZAR extraction is not implemented.");return}
+        val result=runCatching{XexAnalyzer.inspect(file)}
+        val x=result.getOrNull()
+        if(x==null){message("XEX analyzer",result.exceptionOrNull()?.message?:"Invalid header");return}
+        fun enc(n:Int?)=when(n){0->"None";1->"Normal";else->"Unknown"}
+        fun comp(n:Int?)=when(n){0->"None";1->"Basic";2->"Normal";3->"Delta";else->"Unknown"}
+        val rows=listOf("info" to ("Title ID: "+XexAnalyzer.hex(x.titleId)),"info" to ("Media ID: "+XexAnalyzer.hex(x.mediaId)),
+            "info" to ("Entry point: "+XexAnalyzer.hex(x.entryPoint)),"info" to ("Image base: "+XexAnalyzer.hex(x.imageBase)),
+            "info" to ("Header: "+x.headerBytes+" bytes / "+x.optionalCount+" entries"),"info" to ("Encryption: "+enc(x.encryption)),
+            "info" to ("Compression: "+comp(x.compression)),"info" to ("Import header: "+(x.importBytes?.toString()?:"Unknown")+" bytes"),
+            "info" to ("Import name count: "+(x.importNames?.toString()?:"Unknown")),
+            "info" to "Read-only metadata; not a validated executable","back" to "Back")
+        choose("XEX2 • Executable analyzer",rows){i->if(i==rows.lastIndex)showOptions(item)else inspectXex(item)}
+    }
+    private fun executionCenter(item:JSONObject?=null){
+        val local=coreReady()&&item!=null
+        val demo=RecompDemo.available()
+        val rows=listOf("disc" to ("Local Xbox 360 JIT: "+if(local)"Available" else "Unavailable / select disc"),
+            "gamepad" to ("Native AOT Grid Runner: "+if(demo)"Experimental" else "Unavailable"),
+            "play" to "Xbox Cloud Gaming catalog (experimental)","info" to "No commercial native game ports registered","back" to "Back")
+        choose("Hybrid Gaming System",rows){i->
+            when(i){
+                0->if(ExecutionPolicy.available(ExecutionPolicy.Backend.LOCAL_JIT,local,demo)&&item!=null)play(item)else showCoreStatus()
+                1->if(ExecutionPolicy.available(ExecutionPolicy.Backend.ORIGINAL_AOT_DEMO,local,demo))startActivity(Intent(this,RecompDemoActivity::class.java))else message("Native demo unavailable","ARM64 integrated release required")
+                2->startActivity(Intent(this,CloudActivity::class.java))
+                3->executionCenter(item)
+                else->if(item!=null)showOptions(item)
             }
         }
     }
@@ -431,11 +465,11 @@ class DiscLibraryActivity:Activity(){
         }
     }
     private fun recompInfo(id:String,name:String){
-        choose("Native Recomp Lab",listOf("info" to "PPC AOT: loops, branches, bounded guest memory","play" to "Run built-in ARM64 self-test","info" to "No validated game modules installed","info" to "Normal play uses XenDroid JIT","back" to "Back")){i->
+        choose("Native Recomp Lab",listOf("info" to "PPC AOT: loops, branches, bounded guest memory","play" to "Run built-in ARM64 self-test","play" to "Play original Grid Runner demo","info" to "No commercial native ports installed","back" to "Back")){i->
             if(i==1){
                 val result=RecompSelfTest.execute()
                 choose("ARM64 self-test",listOf("info" to result,"back" to "Back")){recompInfo(id,name)}
-            }else if(i==4)advancedGraphics(id,name)else recompInfo(id,name)
+            }else if(i==2){if(RecompDemo.available())startActivity(Intent(this,RecompDemoActivity::class.java))else message("Demo unavailable","ARM64 integrated release required")}else if(i==4)advancedGraphics(id,name)else recompInfo(id,name)
         }
     }
     private fun importCover(uri:Uri,id:String){
@@ -487,7 +521,7 @@ class DiscLibraryActivity:Activity(){
             2->if(!working&&inserted()!=null){prefs.edit().remove("inserted").apply();notifyAward("first_eject");render()}
             3->downloadCovers(true)
             4->filterMenu()
-            5->showCoreStatus()
+            5->executionCenter(inserted())
             6->if(!working)finish()
         }
     }
@@ -507,7 +541,7 @@ class DiscLibraryActivity:Activity(){
         private var scroll=0f;private var animator:android.animation.ValueAnimator?=null
         private var scale=1f;private var ox=0f;private var oy=0f
         private var downX=0f;private var downY=0f;private var downAt=0L
-        private val labels=listOf("Insert disc","Play disc","Eject","Covers","Filter","System info","Back")
+        private val labels=listOf("Insert disc","Play disc","Eject","Covers","Filter","Execution center","Back")
         private val icons=listOf("insert","play","eject","image","filter","info","back")
         init{isFocusableInTouchMode=true;isClickable=true;contentDescription="Xbox 360 game library"}
         fun reload(){

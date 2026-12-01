@@ -28,6 +28,7 @@ jobs:
         run: |
           python3 tools/test_recomp_lab.py
           python3 tools/test_recomp_runtime.py
+          python3 tools/test_recomp_demo.py
       - name: Build APKs
         run: gradle testDebugUnitTest assembleDebug assembleRelease --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4
