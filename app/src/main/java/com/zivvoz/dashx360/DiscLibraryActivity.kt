@@ -158,8 +158,8 @@ class DiscLibraryActivity:Activity(){
         val local=coreReady()&&item!=null
         val demo=RecompDemo.available()
         val rows=listOf("disc" to ("Local Xbox 360 JIT: "+if(local)"Available" else "Unavailable / select disc"),
-            gamepad" to "Recomp Marketplace • existing Android ports",
-            "play" to "Xbox Cloud Gaming catalog (experimental)","info" to "No commercial native game ports registered","back" to "Back")
+            "gamepad" to "Recomp Marketplace • existing Android ports",
+            "play" to "Xbox Cloud Gaming catalog (experimental)","info" to "Ports install separately; own game files required","back" to "Back")
         choose("Hybrid Gaming System",rows){i->
             when(i){
                 0->if(ExecutionPolicy.available(ExecutionPolicy.Backend.LOCAL_JIT,local,demo)&&item!=null)play(item)else showCoreStatus()
