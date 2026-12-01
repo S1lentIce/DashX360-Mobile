@@ -29,6 +29,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build python3 glslang-tools spirv-tools
           sdkmanager "platforms;android-35" "ndk;29.0.14206865" "cmake;3.30.3"
+      - name: Compile synthetic recompilation for Android ARM64
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/recomp"
+          python3 -c 'import struct;open("'"$RUNNER_TEMP"'/recomp/demo.ppc","wb").write(struct.pack(">II",0x3860002a,0x4e800020))'
+          python3 tools/recomp_lab.py "$RUNNER_TEMP/recomp/demo.ppc" "$RUNNER_TEMP/recomp/demo.cpp"
+          "$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang++" -std=c++17 -O2 -c "$RUNNER_TEMP/recomp/demo.cpp" -o "$RUNNER_TEMP/recomp/demo.o"
+          readelf -h "$RUNNER_TEMP/recomp/demo.o" | grep AArch64
       - name: Compile native Android library
         run: |
           cd "$RUNNER_TEMP/xendroid"

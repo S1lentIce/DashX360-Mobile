@@ -138,7 +138,7 @@ class DiscLibraryActivity:Activity(){
     }
     private fun gameSettings(id:String,name:String){
         val config=getSharedPreferences("emu_settings",0)
-        choose(name+" • Settings",listOf("settings" to "Graphics and performance","gamepad" to ("Touch controls: "+if(config.getBoolean(id+".touch",true))"On" else "Off"),"speed" to ("FPS overlay: "+if(config.getBoolean(id+".fps",false))"On" else "Off"),"settings" to ("Control opacity: "+config.getInt(id+".opacity",65)+"%"),"speed" to "Last performance report","info" to "Hardware & compatibility","speed" to "Performance lab","settings" to "Vulkan driver manager","speed" to "Smart performance","back" to "Return to library")){i->
+        choose(name+" • Settings",listOf("settings" to "Graphics and performance","gamepad" to ("Touch controls: "+if(config.getBoolean(id+".touch",true))"On" else "Off"),"speed" to ("FPS overlay: "+if(config.getBoolean(id+".fps",false))"On" else "Off"),"settings" to ("Control opacity: "+config.getInt(id+".opacity",65)+"%"),"speed" to "Last performance report","info" to "Hardware & compatibility","speed" to "Performance lab","settings" to "Vulkan driver manager","speed" to "Smart performance","settings" to "Game cache manager","back" to "Return to library")){i->
             when(i){
                 0->graphicsSettings(id,name)
                 1->{config.edit().putBoolean(id+".touch",!config.getBoolean(id+".touch",true)).apply();gameSettings(id,name)}
@@ -149,6 +149,50 @@ class DiscLibraryActivity:Activity(){
                 6->trialMenu(id,name)
                 7->driverMenu(id,name)
                 8->smartMenu(id,name)
+                9->cacheMenu(id,name)
+            }
+        }
+    }
+    private fun cacheMenu(id:String,name:String){
+        if(working)return
+        val cache=GameCache(this,id)
+        working=true;coverStatus="Reading cache information…";render()
+        io.execute{
+            val status=runCatching{
+                GameCache.acquire(this).use{
+                    listOf(cache.size(cache.active()),cache.size(cache.backup()))
+                }
+            }
+            runOnUiThread{working=false;coverStatus="";if(isFinishing||isDestroyed)return@runOnUiThread
+                render()
+                val sizes=status.getOrNull()
+                if(sizes==null){message("Cache unavailable",status.exceptionOrNull()?.message?:"Close the running game");return@runOnUiThread}
+                fun fmt(bytes:Long)=android.text.format.Formatter.formatFileSize(this,bytes)
+                val rows=listOf("settings" to ("Cache mode: "+if(cache.enabled)"Isolated" else "Original / shared"),
+                    "info" to ("Managed system cache: "+fmt(sizes[0])),
+                    "info" to ("Backup: "+fmt(sizes[1])),
+                    "settings" to "Reset isolated cache (keep backup)",
+                    "back" to "Restore previous cache",
+                    "trash" to "Delete inactive cache backups",
+                    "info" to "Original cache and saves are not modified",
+                    "back" to "Back")
+                choose(name+" • Cache manager",rows){i->
+                    when(i){
+                        0->choose("Cache mode",listOf("info" to "Isolated mode starts cold. Original cache stays intact.","settings" to "Switch mode for next launch","back" to "Cancel")){j->if(j==1)cache.toggle();cacheMenu(id,name)}
+                        3,4,5->{
+                            val title=when(i){3->"Reset managed cache?";4->"Restore backup?";else->"Delete inactive cache backups?"}
+                            choose(title,listOf("info" to "Only managed caches are affected; never saves.","settings" to "Confirm","back" to "Cancel")){j->
+                                if(j!=1){cacheMenu(id,name);return@choose}
+                                working=true;io.execute{
+                                    val result=runCatching{when(i){3->cache.reset();4->cache.restore();else->cache.purgeBackup()}}
+                                    runOnUiThread{working=false;if(!isFinishing&&!isDestroyed){Toast.makeText(this,result.exceptionOrNull()?.message?:"Cache operation complete",Toast.LENGTH_LONG).show();cacheMenu(id,name)}}
+                                }
+                            }
+                        }
+                        7->gameSettings(id,name)
+                        else->cacheMenu(id,name)
+                    }
+                }
             }
         }
     }
@@ -163,7 +207,7 @@ class DiscLibraryActivity:Activity(){
         val cohort=runCatching{
             val tmp=File.createTempFile("smart-baseline",".toml",cacheDir)
             try{
-                graphics.writeSession(base,tmp,hw.profile,0)
+                graphics.writeSession(base,tmp,hw.profile,0,cachePath=GameCache(this,id).selected()?.absolutePath)
                 TrialHistory.cohort(SessionPerformance.hash(tmp),version,backend,hw.gpu,Build.MANUFACTURER+" "+Build.MODEL,Build.VERSION.SDK_INT)
             }finally{tmp.delete()}
         }.getOrDefault("")
@@ -363,10 +407,30 @@ class DiscLibraryActivity:Activity(){
             "settings" to ("Audio queued frames: "+graphics.audioFrames),
             "speed" to ("Vulkan draw split: "+graphics.splitDraws),
             "info" to "1x required with UMA readback (mobile default)",
+            "settings" to "Native pipeline tuning",
+            "info" to "Native recompilation laboratory",
             "back" to "Back"
         )){i->
-            when(i){0->{graphics.cycleThreads();advancedGraphics(id,name)};1->{graphics.cycleAudio();advancedGraphics(id,name)};2->{graphics.cycleSplit();advancedGraphics(id,name)};3->advancedGraphics(id,name);4->graphicsSettings(id,name)}
+            when(i){0->{graphics.cycleThreads();advancedGraphics(id,name)};1->{graphics.cycleAudio();advancedGraphics(id,name)};2->{graphics.cycleSplit();advancedGraphics(id,name)};3->advancedGraphics(id,name);4->nativeTuning(id,name);5->recompInfo(id,name);6->graphicsSettings(id,name)}
         }
+    }
+    private fun nativeTuning(id:String,name:String){
+        val g=GameGraphics(getSharedPreferences("emu_settings",0),id)
+        fun on(v:Boolean)=if(v)"On" else "Off"
+        choose(name+" • Native pipeline",listOf(
+            "settings" to ("Dynamic pipeline state: "+on(g.dynamicPipeline)),
+            "settings" to ("Avoid geometry shaders: "+on(g.avoidGeometry)),
+            "settings" to ("Dedicated XMA decode: "+on(g.dedicatedAudio)),
+            "settings" to "Reset to core defaults",
+            "info" to "Experimental; verify visuals and audio after restart",
+            "back" to "Back"
+        )){i->
+            when(i){0->g.toggleNative("dynamicPipeline");1->g.toggleNative("avoidGeometry");2->g.toggleNative("dedicatedAudio");3->g.resetNative();5->{advancedGraphics(id,name);return@choose}}
+            nativeTuning(id,name)
+        }
+    }
+    private fun recompInfo(id:String,name:String){
+        choose("Native Recomp Lab",listOf("info" to "ARM64 translator prototype: synthetic PPC only","info" to "No validated game modules installed","info" to "Normal play uses XenDroid JIT","back" to "Back")){advancedGraphics(id,name)}
     }
     private fun importCover(uri:Uri,id:String){
         if(working||discs().none{it.optString("file")==id})return

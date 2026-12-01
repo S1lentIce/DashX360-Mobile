@@ -25,3 +25,6 @@ From Game settings > Performance lab, select 0, 650, 1300 or 2000 Vulkan draws p
 
 ## v0.7.4 — Smart Performance
 Keeps the latest 32 system-driver trial reports per disc. Approval is tied to the report revision: users must confirm comparable scene, warm cache and visual/audio correctness after the session. Three approved trials per setting, at least 120 valid samples each, known thermal status 0–2, and a maximum 15% spread relative to median are required. A candidate must improve sampled median FPS by at least 10% relative to the current tested split. Cohorts match normalized generated configuration (draw split forced to zero), GPU, device, API, app version and backend. Earlier-version results are excluded. This does not capture native title override files, firmware/driver updates or scene identity; manual review remains necessary. Only the selected draw split is saved after confirmation; undo restores the prior explicit or inherited setting. No claims of real performance gains. No custom-driver trials are recommended. The original core is unchanged.
+
+## v0.8.0
+See CACHE-NATIVE.md and RECOMP-LAB.md. Keep shader cache conditions matched for tests. Cache identity is included in the generated configuration cohort. Native pipeline switches are experimental and default to upstream behavior.

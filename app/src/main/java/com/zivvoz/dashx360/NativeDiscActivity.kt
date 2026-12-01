@@ -36,6 +36,10 @@ class NativeDiscActivity:Activity(),SurfaceHolder.Callback{
     private var touchEnabled=true
     private val settings by lazy{getSharedPreferences("emu_settings",0)}
     private var performance:SessionPerformance?=null
+    // Retained until the isolated emulator process exits; OS releases the lock.
+    private var cacheLease:GameCache.Lease?=null
+    private var runningCheckedAt=0L
+    private var runningCached=false
     private var samplesSinceSave=0
     private var lastThermal=-1
     private val ticker=object:Runnable{
@@ -96,11 +100,13 @@ class NativeDiscActivity:Activity(),SurfaceHolder.Callback{
             HardwareProbe.remember(this,hardware)
             val graphics=GameGraphics(settings,gameId)
             val driver=intent.getStringExtra("driverId")?.let{DriverStore(this).resolve(it,gpu)}
+            cacheLease=GameCache.acquire(this)
+            val managedCache=GameCache(this,gameId).selected(driver?.sha256?:"system")?.apply{mkdirs()}
             val trialSplit=intent.getIntExtra("trialSplit",-1).takeIf{it in PerformanceTrial.splits}
             // Normalize the tested variable to zero for matched-cohort identity.
-            graphics.writeSession(config,session,hardware.profile,0,driver?.library?.absolutePath)
+            graphics.writeSession(config,session,hardware.profile,0,driver?.library?.absolutePath,managedCache?.absolutePath)
             val baselineHash=SessionPerformance.hash(session)
-            graphics.writeSession(config,session,hardware.profile,trialSplit,driver?.library?.absolutePath)
+            graphics.writeSession(config,session,hardware.profile,trialSplit,driver?.library?.absolutePath,managedCache?.absolutePath)
             performance?.configure(gpu,session,hardware,graphics.profile,trialSplit,baselineHash,driver?.name?:"System",driver?.sha256?:"system")
             val uriList=File(storage,"uri_info_list.json");if(!uriList.exists())uriList.writeText("{}")
             type=Class.forName("xendroid.compose.Emulator")
@@ -128,8 +134,15 @@ class NativeDiscActivity:Activity(),SurfaceHolder.Callback{
     private fun fail(t:Throwable){android.util.Log.e("DashX360Emu","Native core initialization",t);if(!isFinishing)AlertDialog.Builder(this).setTitle("Unable to start disc").setMessage((t.cause?:t).toString()).setPositiveButton("Dashboard"){_,_->finish()}.setCancelable(false).show()}
     override fun surfaceCreated(h:SurfaceHolder){if(closing||core==null)return;try{call("setup_surface",arrayOf(Surface::class.java),h.surface);surfaceReady=true;if(!booted){booted=true;call("boot")}else if(call("is_paused")==true)call("resume")}catch(t:Throwable){fail(t)}}
     override fun surfaceChanged(h:SurfaceHolder,f:Int,w:Int,height:Int){if(booted&&surfaceReady)runCatching{call("change_surface",arrayOf(ints,ints),w,height)}}
-    override fun surfaceDestroyed(h:SurfaceHolder){surfaceReady=false;if(booted&&!closing)runCatching{call("pause");call("setup_surface",arrayOf(Surface::class.java),null)}}
-    private fun ready():Boolean=booted&&surfaceReady&&!closing&&!guideVisible&&runCatching{call("is_running")==true}.getOrDefault(false)
+    override fun surfaceDestroyed(h:SurfaceHolder){runningCached=false;runningCheckedAt=0;surfaceReady=false;if(booted&&!closing)runCatching{call("pause");call("setup_surface",arrayOf(Surface::class.java),null)}}
+    private fun ready():Boolean{
+        if(!booted||!surfaceReady||closing||guideVisible){runningCached=false;runningCheckedAt=0;return false}
+        val now=android.os.SystemClock.uptimeMillis()
+        if(!runningCached||now-runningCheckedAt>=100L){
+            runningCached=runCatching{call("is_running")==true}.getOrDefault(false);runningCheckedAt=now
+        }
+        return runningCached
+    }
     private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
     private fun hasController()=InputDevice.getDeviceIds().any{id->val s=InputDevice.getDevice(id)?.sources?:0;(s and InputDevice.SOURCE_GAMEPAD)==InputDevice.SOURCE_GAMEPAD}
     private inner class TouchPad:View(this@NativeDiscActivity){
@@ -232,10 +245,10 @@ class NativeDiscActivity:Activity(),SurfaceHolder.Callback{
     override fun onBackPressed(){
         if(!booted){finish();return}
         if(guideVisible){closeGuide();return}
-        controls?.release();releaseInputs();guideVisible=true
+        controls?.release();releaseInputs();runningCached=false;runningCheckedAt=0;guideVisible=true
         runCatching{call("pause")};openGuide()
     }
-    override fun onPause(){performance?.save();controls?.release();releaseInputs();if(booted&&!closing)runCatching{call("pause");call("flush_gpu_caches")};super.onPause()}
+    override fun onPause(){runningCached=false;runningCheckedAt=0;performance?.save();controls?.release();releaseInputs();if(booted&&!closing)runCatching{call("pause");call("flush_gpu_caches")};super.onPause()}
     override fun onResume(){super.onResume();if(booted&&surfaceReady&&!closing&&!guideVisible)runCatching{if(call("is_paused")==true)call("resume")}}
     override fun onDestroy(){closing=true;performance?.save();handler.removeCallbacksAndMessages(null);controls?.release();releaseInputs();super.onDestroy();android.os.Process.killProcess(android.os.Process.myPid())}
 }

@@ -85,3 +85,6 @@ Imports explicitly selected single-library AdrenoTools ZIPs into private storage
 
 ## v0.7.4 — Smart Performance
 Adds a bounded local trial history, manual validation, repeatability checks, measured draw-split recommendations and reversible per-disc application. Touch scrolling is available in the shared Metro overlay. Device testing and actual speed gains remain pending.
+
+## v0.8.0 — Cache manager, native tuning and recomp lab
+Includes opt-in isolated system cache with reversible reset, custom-driver cache isolation, native pipeline controls and reduced redundant JNI polling. Adds a synthetic PPC-to-C++ translator, host execution tests and Android ARM64 cross-compilation check. No game recompilation runtime or measured FPS improvement yet. See docs/CACHE-NATIVE.md and docs/RECOMP-LAB.md.
