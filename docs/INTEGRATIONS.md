@@ -15,3 +15,5 @@
 Each APK is pinned to a publisher release with size and SHA-256 checks; all original game content stays user supplied. No separately downloadable runtime dependencies were confirmed for these selected APKs. Driver/mod/DLC options are not mandatory downloads unless the publisher documents them. The app cannot inspect another app's private game data or claim its setup is complete. The install flow ends with Android's confirmation and the publisher's own setup. No automatic app additions: My Games starts empty except its management tile, preserving existing pins, recent history, disc imports and APK installations. Explicit selection only. Marketplace downloads are single-session, not a background queue.
 
 Device verification required for WebGL editor, controller navigation, cover fetching, install flow and gameplay. No license accepted or account created on behalf of the owner.
+
+Publisher release-tag artwork verified for RanggaCasper's three Xbox ports (app icons) and Dragon Rage (banner). Images are fetched with size/dimension bounds; remaining missing artwork uses vector fallback. Not every tile has a game cover.

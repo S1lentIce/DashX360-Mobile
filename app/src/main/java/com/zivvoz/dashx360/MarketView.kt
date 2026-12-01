@@ -45,7 +45,7 @@ class MarketView(
         c.drawRect(0f,0f,width.toFloat(),height.toFloat(),p);p.shader=null
         c.save();c.translate(ox,oy);c.scale(scale,scale)
         text(c,"recomp marketplace",100f,68f,25f,0xffd4dddd.toInt())
-        text(c,heading,100f,123f,40f,Color.WHITE,true)
+        c.save();c.clipRect(100f,80f,1190f,130f);text(c,heading,100f,123f,40f,Color.WHITE,true);c.restore()
         p.textSize=22f;text(c,subtitle.take(70),100f,153f,20f,0xffe0e6e4.toInt())
         for((i,r0) in rects().sortedBy{if(it.first==selected)1 else 0}){
             val card=cards[i];val active=i==selected
@@ -73,7 +73,7 @@ class MarketView(
                     rect(c,RectF(r.left,r.bottom-bottom,r.right,r.bottom),0xe523292a.toInt())
                     wrap(c,card.label,r.left+9,r.bottom-bottom+24f,r.width()-18f,if(mode=="home")29f else 18f,Color.WHITE,2)
                     if(mode=="home")text(c,card.detail.take(74),r.left+12,r.bottom-12,19f,0xffcbd4d2.toInt())
-                    else text(c,e.stage.take(18)+" • "+e.platform,r.left+9,r.bottom-7f,14f,0xffcbd4d2.toInt())
+                    else text(c,(if(e.stage=="Release")"Public" else e.stage)+" • "+e.platform,r.left+9,r.bottom-7f,14f,0xffcbd4d2.toInt())
                 }else{
                     MetroIcons.draw(c,p,card.icon,r.centerX()-26f,r.top+16f,52f,Color.WHITE)
                     wrap(c,card.label,r.left+10,r.bottom-32f,r.width()-18f,20f,Color.WHITE,2)

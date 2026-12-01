@@ -26,18 +26,38 @@ class RecompMarketplaceActivity:Activity(){
     private val requested=mutableSetOf<String>()
     private fun art(e:RecompCatalog.Entry):android.graphics.Bitmap?{
         covers.get(e.repo)?.let{return it}
-        if(e.platform!="Xbox 360"||!requested.add(e.repo)||artworkIo.isShutdown)return null
+        val publisherArt=when(e.repo){
+            "RanggaCasper/MostWanted-Android","RanggaCasper/ShaolinMonks-Android","RanggaCasper/Black-Android"->"app/src/main/res/mipmap-xxxhdpi/ic_launcher.png"
+            "dfdx047/Tenkaichi3DecompAndroid"->"android/art/banner.png"
+            else->null
+        }
+        if((e.platform!="Xbox 360"&&publisherArt==null)||!requested.add(e.repo)||artworkIo.isShutdown)return null
         artworkIo.execute{
             val result=runCatching{
                 val dir=File(cacheDir,"market-covers").apply{mkdirs()}
-                val f=File(dir,e.repo.replace('/','_')+".jpg")
-                if(!f.isFile){
+                val f=File(dir,e.repo.replace('/','_')+"_"+e.tag+if(publisherArt!=null)".png" else ".jpg")
+                if(!f.isFile&&publisherArt!=null){
+                    val conn=URL("https://raw.githubusercontent.com/"+e.repo+"/"+e.tag+"/"+publisherArt).openConnection() as java.net.HttpURLConnection
+                    conn.connectTimeout=12000;conn.readTimeout=20000;conn.instanceFollowRedirects=false
+                    try{
+                        require(conn.responseCode==200)
+                        val bytes=conn.inputStream.use{input->val out=java.io.ByteArrayOutputStream();val buf=ByteArray(8192);while(true){val n=input.read(buf);if(n<0)break;require(out.size()+n<=2*1024*1024);out.write(buf,0,n)};out.toByteArray()}
+                        val opts=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                        android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)
+                        require(opts.outWidth in 1..4096&&opts.outHeight in 1..4096)
+                        val tmp=File(dir,f.name+".tmp");tmp.writeBytes(bytes);require(tmp.renameTo(f))
+                    }finally{conn.disconnect()}
+                }else if(!f.isFile){
                     val alias=when(e.repo){"SansNope/MarathonRecomp-Android"->"Sonic the Hedgehog";"Masterllgod/naruto-storm-2-port-nativo"->"Naruto Shippuden: Ultimate Ninja Storm 2";else->e.title}
                     val id=if(e.repo=="dfdx047/Zandatsu")"4B4E080A" else ""
                     val match=coverCatalog.exact(alias,id)?:return@runCatching null
                     if(!coverCatalog.download(match,f))return@runCatching null
                 }
-                android.graphics.BitmapFactory.decodeFile(f.path)
+                val bounds=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                android.graphics.BitmapFactory.decodeFile(f.path,bounds)
+                require(bounds.outWidth in 1..4096&&bounds.outHeight in 1..4096)
+                var sample=1;while(bounds.outWidth/sample>1024||bounds.outHeight/sample>1024)sample*=2
+                android.graphics.BitmapFactory.decodeFile(f.path,android.graphics.BitmapFactory.Options().apply{inSampleSize=sample})
             }.getOrNull()
             runOnUiThread{if(!isDestroyed&&!isFinishing&&result!=null){covers.put(e.repo,result);view?.invalidate()}}
         }
