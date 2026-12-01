@@ -19,7 +19,7 @@ class GameGraphics(private val prefs:SharedPreferences,private val id:String){
     val splitDraws get()=value("splitDraws",listOf(0,650,1300,2000),1300)
     fun cycleThreads(){prefs.edit().putInt(id+".pipelineThreads",cycle(threads,listOf(1,2,3,4,5))).putString(id+".preset","Custom").apply()}
     fun cycleAudio(){prefs.edit().putInt(id+".audioFrames",cycle(audioFrames,listOf(8,16,24,32))).putString(id+".preset","Custom").apply()}
-    fun cycleSplit(){prefs.edit().putInt(id+".splitDraws",cycle(splitDraws,listOf(0,650,1300,2000))).putString(id+".preset","Custom").apply()}
+    fun cycleSplit(){prefs.edit().remove(id+".smartUndo").putInt(id+".splitDraws",cycle(splitDraws,listOf(0,650,1300,2000))).putString(id+".preset","Custom").apply()}
     private val keys=listOf("scale","limit","display","async","vsync","shaders","pipelineThreads","audioFrames","splitDraws")
     val profile get()=prefs.getString(id+".preset",null)?:if(keys.any{prefs.contains(id+"."+it)})"Custom" else "Auto"
     private fun cycle(current:Int,valid:List<Int>)=valid[(valid.indexOf(current)+1).coerceAtLeast(0)%valid.size]
@@ -28,7 +28,7 @@ class GameGraphics(private val prefs:SharedPreferences,private val id:String){
     fun cycleDisplay(){prefs.edit().putInt(id+".display",cycle(display,listOf(8,16,0))).putString(id+".preset","Custom").apply()}
     fun toggle(key:String){val old=when(key){"async"->async;"vsync"->vsync;"shaders"->shaders;else->return};prefs.edit().putBoolean(id+"."+key,!old).putString(id+".preset","Custom").apply()}
     fun preset(name:String){
-        val e=prefs.edit()
+        val e=prefs.edit().remove(id+".smartUndo")
         listOf("pipelineThreads","audioFrames","splitDraws").forEach{e.remove(id+"."+it)}
         when(name){
             "Auto","Default"->{keys.forEach{e.remove(id+"."+it)};e.putString(id+".preset",name).apply();return}
@@ -37,6 +37,30 @@ class GameGraphics(private val prefs:SharedPreferences,private val id:String){
             "Compatibility"->{e.putInt(id+".scale",1).putInt(id+".limit",30).putInt(id+".display",8).putBoolean(id+".async",false).putBoolean(id+".vsync",true).putBoolean(id+".shaders",true)}
             else->{listOf("scale","limit","display","async","vsync","shaders","preset").forEach{e.remove(id+"."+it)};e.apply();return}
         };e.putString(id+".preset",name).apply()
+    }
+    fun applyMeasuredSplit(split:Int){
+        require(split in PerformanceTrial.splits)
+        val original=if(prefs.contains(id+".splitDraws"))splitDraws else -1
+        prefs.edit().putInt(id+".smartUndo",prefs.getInt(id+".smartUndo",original)).putInt(id+".splitDraws",split).commit()
+    }
+    fun canUndoSplit()=prefs.contains(id+".smartUndo")
+    fun undoMeasuredSplit(){
+        if(!canUndoSplit())return
+        val old=prefs.getInt(id+".smartUndo",-1)
+        val e=prefs.edit().remove(id+".smartUndo")
+        if(old in PerformanceTrial.splits)e.putInt(id+".splitDraws",old)else e.remove(id+".splitDraws")
+        e.commit()
+    }
+    fun effectiveSplit(base:File):Int?{
+        if(prefs.contains(id+".splitDraws"))return splitDraws
+        var section=""
+        for(line in base.readLines()){
+            val t=line.trim()
+            if(t.startsWith("[")&&t.endsWith("]"))section=t
+            if(section=="[GPU]"&&t.substringBefore('=').trim()=="vulkan_mid_frame_submission_draws")
+                return t.substringAfter('=').substringBefore('#').trim().toIntOrNull()?.takeIf{it in PerformanceTrial.splits}
+        }
+        return null
     }
     fun displayName()=when(display){0->"640 x 480";16->"1920 x 1080";else->"1280 x 720"}
     fun fpsName()=if(fps==0)"Unlimited" else "$fps FPS"

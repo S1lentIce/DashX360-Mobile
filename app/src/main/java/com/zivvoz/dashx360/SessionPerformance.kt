@@ -63,6 +63,7 @@ class SessionPerformance(private val context:Context,id:String){
                 .put("androidApi",Build.VERSION.SDK_INT).put("hardware",hardware?:JSONObject.NULL).put("graphicsProfile",graphicsProfile).put("configSha256",configHash).put("fpsMethod","native sliding-window average sampled once per second")
                 .put("trialSplit",trialSplit?:JSONObject.NULL).put("baselineSha256",baselineHash).put("warmupSamples",warmupSamples).put("requestedDriver",requestedDriver).put("requestedDriverSha256",driverHash)
             write(file,data.toString())
+            if(trialSplit!=null)TrialHistory(context,file.name.removeSuffix(".json")).record(data)
         }
     }
     companion object {

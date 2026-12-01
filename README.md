@@ -82,3 +82,6 @@ Adds an opt-in performance lab with temporary Vulkan draw-split trials, warm-up 
 
 ## v0.7.3 — Experimental Vulkan driver manager
 Imports explicitly selected single-library AdrenoTools ZIPs into private storage with bounds, metadata, ELF and SHA-256 checks. One-shot launch through the pinned native libadrenotools path, system driver on normal Play, no forced clocks. Reports identify requested driver. Native hooks must be present in the release. See docs/VULKAN-DRIVERS.md. No real-device compatibility or FPS gains claimed.
+
+## v0.7.4 — Smart Performance
+Adds a bounded local trial history, manual validation, repeatability checks, measured draw-split recommendations and reversible per-disc application. Touch scrolling is available in the shared Metro overlay. Device testing and actual speed gains remain pending.

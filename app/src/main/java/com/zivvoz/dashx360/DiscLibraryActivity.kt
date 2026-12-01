@@ -138,7 +138,7 @@ class DiscLibraryActivity:Activity(){
     }
     private fun gameSettings(id:String,name:String){
         val config=getSharedPreferences("emu_settings",0)
-        choose(name+" • Settings",listOf("settings" to "Graphics and performance","gamepad" to ("Touch controls: "+if(config.getBoolean(id+".touch",true))"On" else "Off"),"speed" to ("FPS overlay: "+if(config.getBoolean(id+".fps",false))"On" else "Off"),"settings" to ("Control opacity: "+config.getInt(id+".opacity",65)+"%"),"speed" to "Last performance report","info" to "Hardware & compatibility","speed" to "Performance lab","settings" to "Vulkan driver manager","back" to "Return to library")){i->
+        choose(name+" • Settings",listOf("settings" to "Graphics and performance","gamepad" to ("Touch controls: "+if(config.getBoolean(id+".touch",true))"On" else "Off"),"speed" to ("FPS overlay: "+if(config.getBoolean(id+".fps",false))"On" else "Off"),"settings" to ("Control opacity: "+config.getInt(id+".opacity",65)+"%"),"speed" to "Last performance report","info" to "Hardware & compatibility","speed" to "Performance lab","settings" to "Vulkan driver manager","speed" to "Smart performance","back" to "Return to library")){i->
             when(i){
                 0->graphicsSettings(id,name)
                 1->{config.edit().putBoolean(id+".touch",!config.getBoolean(id+".touch",true)).apply();gameSettings(id,name)}
@@ -148,6 +148,75 @@ class DiscLibraryActivity:Activity(){
                 5->hardwareMenu{gameSettings(id,name)}
                 6->trialMenu(id,name)
                 7->driverMenu(id,name)
+                8->smartMenu(id,name)
+            }
+        }
+    }
+    private fun smartMenu(id:String,name:String){
+        val graphics=GameGraphics(getSharedPreferences("emu_settings",0),id)
+        val history=TrialHistory(this,id)
+        val reports=history.reports()
+        val hw=HardwareProbe.inspect(this)
+        val base=File(getExternalFilesDir("compose")?:filesDir,"xenia-canary.config.toml")
+        val version=packageManager.getPackageInfo(packageName,0).versionName.orEmpty()
+        val backend=if(packageName.endsWith(".corelab"))"Xendroid+ lab" else "XenDroid"
+        val cohort=runCatching{
+            val tmp=File.createTempFile("smart-baseline",".toml",cacheDir)
+            try{
+                graphics.writeSession(base,tmp,hw.profile,0)
+                TrialHistory.cohort(SessionPerformance.hash(tmp),version,backend,hw.gpu,Build.MANUFACTURER+" "+Build.MODEL,Build.VERSION.SDK_INT)
+            }finally{tmp.delete()}
+        }.getOrDefault("")
+        val current=runCatching{graphics.effectiveSplit(base)}.getOrNull()
+        val samples=history.samples()
+        val choices=SmartPerformance.choices(samples,cohort)
+        val rec=current?.let{SmartPerformance.recommend(samples,cohort,it)}
+        val rows=mutableListOf<Pair<String,String>>()
+        val actions=mutableListOf<()->Unit>()
+        fun add(icon:String,text:String,action:()->Unit={smartMenu(id,name)}){rows.add(icon to text);actions.add(action)}
+        add("info","Current draw split: "+(current?.toString()?:"Unknown"))
+        add("speed","Run controlled performance test"){trialMenu(id,name)}
+        add("info","Review trial history ("+reports.size+")"){reviewTrials(id,name,0)}
+        for(split in PerformanceTrial.splits){
+            val count=samples.count{it.split==split&&SmartPerformance.eligible(it,cohort)}
+            val choice=choices.firstOrNull{it.split==split}
+            add("speed",if(choice==null)"$split draws: $count reviewed / 3 needed" else String.format(java.util.Locale.US,"%d draws: %.1f FPS median (3 runs)",split,choice.median))
+        }
+        if(rec!=null){
+            add("settings",String.format(java.util.Locale.US,"Recommend %d draws (+%.1f%% sampled FPS)",rec.winner.split,rec.improvement)){
+                choose("Apply measured setting?",listOf("info" to "Only draw split changes; undo is available.","settings" to "Apply "+rec.winner.split+" draws","back" to "Cancel")){i->
+                    if(i==1)graphics.applyMeasuredSplit(rec.winner.split)
+                    smartMenu(id,name)
+                }
+            }
+        }else add("info","No reliable improvement yet (minimum 10% gain).")
+        if(graphics.canUndoSplit())add("back","Undo measured setting"){graphics.undoMeasuredSplit();smartMenu(id,name)}
+        add("back","Back"){gameSettings(id,name)}
+        choose(name+" • Smart Performance",rows){actions[it]()}
+    }
+    private fun reviewTrials(id:String,name:String,page:Int){
+        val history=TrialHistory(this,id)
+        val all=history.reports()
+        val start=(page*5).coerceIn(0,(all.size-1).coerceAtLeast(0))
+        val visible=all.drop(start).take(5)
+        val rows=visible.map{r->
+            val fps=r.optDouble("averageSampleFps")
+            "speed" to String.format(java.util.Locale.US,"%d draws • %.1f FPS • %s",r.optInt("trialSplit"),fps,if(history.approved(r))"Reviewed" else "Unreviewed")
+        }.toMutableList()
+        rows.add("left" to "Previous page");rows.add("right" to "Next page");rows.add("back" to "Back")
+        choose("Review trials • "+(start+1).coerceAtMost(all.size)+" / "+all.size,rows){i->
+            when{
+                i<visible.size->{
+                    val report=visible[i]
+                    choose("Review session",listOf("info" to ("Samples: "+report.optInt("samples")+" • Thermal: "+report.optInt("thermalStatus")),"info" to "Same scene, warm cache, no visual or audio issues?","settings" to "Confirm valid trial","trash" to "Exclude / revoke approval","back" to "Back")){j->
+                        if(j==2)history.review(report,true)
+                        if(j==3)history.review(report,false)
+                        reviewTrials(id,name,page)
+                    }
+                }
+                i==visible.size->reviewTrials(id,name,(page-1).coerceAtLeast(0))
+                i==visible.size+1->reviewTrials(id,name,if(start+5<all.size)page+1 else page)
+                else->smartMenu(id,name)
             }
         }
     }

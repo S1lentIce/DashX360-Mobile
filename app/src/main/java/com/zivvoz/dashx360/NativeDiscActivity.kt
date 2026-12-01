@@ -96,10 +96,11 @@ class NativeDiscActivity:Activity(),SurfaceHolder.Callback{
             HardwareProbe.remember(this,hardware)
             val graphics=GameGraphics(settings,gameId)
             val driver=intent.getStringExtra("driverId")?.let{DriverStore(this).resolve(it,gpu)}
-            graphics.writeSession(config,session,hardware.profile,driverPath=driver?.library?.absolutePath)
             val trialSplit=intent.getIntExtra("trialSplit",-1).takeIf{it in PerformanceTrial.splits}
+            // Normalize the tested variable to zero for matched-cohort identity.
+            graphics.writeSession(config,session,hardware.profile,0,driver?.library?.absolutePath)
             val baselineHash=SessionPerformance.hash(session)
-            if(trialSplit!=null)graphics.writeSession(config,session,hardware.profile,trialSplit,driver?.library?.absolutePath)
+            graphics.writeSession(config,session,hardware.profile,trialSplit,driver?.library?.absolutePath)
             performance?.configure(gpu,session,hardware,graphics.profile,trialSplit,baselineHash,driver?.name?:"System",driver?.sha256?:"system")
             val uriList=File(storage,"uri_info_list.json");if(!uriList.exists())uriList.writeText("{}")
             type=Class.forName("xendroid.compose.Emulator")

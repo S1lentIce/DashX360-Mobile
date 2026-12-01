@@ -43,6 +43,7 @@ class MetroOverlay(private val activity:android.app.Activity,private val heading
     private val p=Paint(Paint.ANTI_ALIAS_FLAG)
     private var selected=0
     private var scale=1f;private var ox=0f;private var oy=0f
+    private var touchDown=0f
     init{isFocusableInTouchMode=true;isClickable=true;contentDescription=heading}
     private fun rect(c:Canvas,l:Float,t:Float,r:Float,b:Float,col:Int){p.color=col;c.drawRect(l,t,r,b,p)}
     private fun text(c:Canvas,s:String,x:Float,y:Float,size:Float,col:Int){p.color=col;p.textSize=size;p.typeface=Typeface.create("sans-serif-light",0);c.drawText(s,x,y,p)}
@@ -74,8 +75,11 @@ class MetroOverlay(private val activity:android.app.Activity,private val heading
     }
     override fun onKeyDown(code:Int,event:KeyEvent):Boolean=key(code)||super.onKeyDown(code,event)
     override fun onTouchEvent(e:MotionEvent):Boolean{
+        if(e.actionMasked==MotionEvent.ACTION_DOWN){touchDown=(e.y-oy)/scale;return true}
         if(e.actionMasked==MotionEvent.ACTION_UP){
             val x=(e.x-ox)/scale;val y=(e.y-oy)/scale
+            val delta=touchDown-y
+            if(kotlin.math.abs(delta)>40f){selected=(selected+(delta/51f).toInt().let{if(it==0)if(delta>0)1 else -1 else it}).coerceIn(0,items.lastIndex);invalidate();return true}
             val start=(selected-3).coerceAtLeast(0).coerceAtMost((items.size-8).coerceAtLeast(0))
             if(x in 307f..973f&&y in 166f..574f){val i=start+((y-166f)/51f).toInt();if(i in items.indices){selected=i;selectedAction(i)}}else if(y>=578f||x !in 300f..980f)back()
             invalidate()
