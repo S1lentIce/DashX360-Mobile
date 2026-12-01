@@ -136,7 +136,7 @@ class DiscLibraryActivity:Activity(){
     }
     private fun gameSettings(id:String,name:String){
         val config=getSharedPreferences("emu_settings",0)
-        choose(name+" • Settings",listOf("settings" to "Graphics and performance","gamepad" to ("Touch controls: "+if(config.getBoolean(id+".touch",true))"On" else "Off"),"speed" to ("FPS overlay: "+if(config.getBoolean(id+".fps",false))"On" else "Off"),"settings" to ("Control opacity: "+config.getInt(id+".opacity",65)+"%"),"speed" to "Last performance report","info" to "Hardware & compatibility","back" to "Return to library")){i->
+        choose(name+" • Settings",listOf("settings" to "Graphics and performance","gamepad" to ("Touch controls: "+if(config.getBoolean(id+".touch",true))"On" else "Off"),"speed" to ("FPS overlay: "+if(config.getBoolean(id+".fps",false))"On" else "Off"),"settings" to ("Control opacity: "+config.getInt(id+".opacity",65)+"%"),"speed" to "Last performance report","info" to "Hardware & compatibility","speed" to "Performance lab","back" to "Return to library")){i->
             when(i){
                 0->graphicsSettings(id,name)
                 1->{config.edit().putBoolean(id+".touch",!config.getBoolean(id+".touch",true)).apply();gameSettings(id,name)}
@@ -144,7 +144,24 @@ class DiscLibraryActivity:Activity(){
                 3->{val opacity=config.getInt(id+".opacity",65);config.edit().putInt(id+".opacity",if(opacity>=100)25 else minOf(100,opacity+25)).apply();gameSettings(id,name)}
                 4->performanceReport(id,name)
                 5->hardwareMenu{gameSettings(id,name)}
+                6->trialMenu(id,name)
             }
+        }
+    }
+    private fun trialMenu(id:String,name:String){
+        val item=discs().firstOrNull{it.optString("file")==id}?:return
+        val latest=SessionPerformance.trial(SessionPerformance.read(this,id))
+        val previous=SessionPerformance.trial(SessionPerformance.read(this,id,true))
+        val rows=PerformanceTrial.splits.map{"speed" to ("Test Vulkan draw split: "+it)}.toMutableList()
+        rows.add("info" to "30 valid warm-up samples + 120 measured samples")
+        rows.add("info" to if(latest!=null&&previous!=null)PerformanceTrial.compare(previous,latest) else "Run two different tests to compare.")
+        rows.add("info" to PerformanceTrial.guidance(item.optString("titleId")))
+        rows.add("back" to "Back")
+        choose(name+" • Performance lab",rows){i->
+            if(i in PerformanceTrial.splits.indices) {
+                val split=PerformanceTrial.splits[i]
+                choose("Test "+split+" draws",listOf("info" to "Same scene and warm cache; cool device before test.","play" to "Start test (no saved setting changes)","back" to "Cancel")){j->if(j==1)play(item,split)else trialMenu(id,name)}
+            } else if(i==rows.lastIndex)gameSettings(id,name)else trialMenu(id,name)
         }
     }
     private fun hardwareMenu(back:()->Unit){
@@ -179,6 +196,8 @@ class DiscLibraryActivity:Activity(){
             rows.add("info" to ("Profile: "+report.optString("graphicsProfile","Unknown")))
             rows.add("info" to HardwarePolicy.advice(report.optDouble("averageSampleFps"),report.optInt("samples"),report.optInt("thermalStatus",-1)))
             if(previous!=null)rows.add("speed" to ("Previous sampled FPS: "+String.format(java.util.Locale.US,"%.1f",previous.optDouble("averageSampleFps"))))
+            val t=SessionPerformance.trial(report);val prev=SessionPerformance.trial(previous)
+            if(t!=null){rows.add("speed" to ("Trial draw split: "+t.split));if(prev!=null)rows.add("info" to PerformanceTrial.compare(prev,t))}
             rows.add("info" to "Copy diagnostic report")
         }
         rows.add("back" to "Back")
@@ -253,12 +272,12 @@ class DiscLibraryActivity:Activity(){
     }
     private val tray get()=prefs.getString("inserted","")?: ""
     private fun inserted():JSONObject?=discs().firstOrNull{it.optString("file")==tray}
-    private fun play(item:JSONObject){
+    private fun play(item:JSONObject,trialSplit:Int?=null){
         if(working)return
         val file=File(folder,item.optString("file"))
         if(!file.isFile){Toast.makeText(this,"Disc missing",Toast.LENGTH_SHORT).show();return}
         prefs.edit().putString("inserted",file.name).apply()
-        if(coreReady())startActivity(Intent(this,NativeDiscActivity::class.java).putExtra("path",file.absolutePath).putExtra("name",item.optString("name")))
+        if(coreReady())startActivity(Intent(this,NativeDiscActivity::class.java).putExtra("path",file.absolutePath).putExtra("name",item.optString("name")).apply{if(trialSplit!=null)putExtra("trialSplit",trialSplit)})
         else showCoreStatus()
         render()
     }

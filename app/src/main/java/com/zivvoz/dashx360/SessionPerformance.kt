@@ -22,10 +22,13 @@ class SessionPerformance(private val context:Context,id:String){
     private var configHash="Unknown"
     private var hardware:JSONObject?=null
     private var graphicsProfile="Unknown"
+    private var trialSplit:Int?=null
+    private var baselineHash="Unknown"
+    private var warmupSamples=0
     private val backend=if(context.packageName.endsWith(".corelab"))"Xendroid+ lab" else "XenDroid"
     private val started=System.currentTimeMillis()
-    fun configure(gpuName:String,config:File,device:HardwareProbe.Device,profile:String){
-        hardware=device.json();graphicsProfile=profile
+    fun configure(gpuName:String,config:File,device:HardwareProbe.Device,profile:String,trial:Int?=null,baseline:String="Unknown"){
+        hardware=device.json();graphicsProfile=profile;trialSplit=trial;baselineHash=baseline
         gpu=gpuName.take(160)
         configHash=runCatching{
             MessageDigest.getInstance("SHA-256").digest(config.readBytes()).joinToString(""){"%02x".format(it)}
@@ -34,6 +37,7 @@ class SessionPerformance(private val context:Context,id:String){
     fun sample(fps:Double,ms:Double,thermal:Int){
         highestThermal=maxOf(highestThermal,thermal)
         if(!fps.isFinite()||fps<=0||fps>1000)return
+        if(trialSplit!=null&&warmupSamples<30){warmupSamples++;return}
         count++;fpsSum+=fps;lowest=minOf(lowest,fps)
         if(ms.isFinite()&&ms>0&&ms<10000){msSum+=ms;msCount++}
     }
@@ -55,10 +59,16 @@ class SessionPerformance(private val context:Context,id:String){
                 .put("time",System.currentTimeMillis()).put("started",started)
                 .put("backend",backend).put("version",version).put("gpu",gpu).put("device",Build.MANUFACTURER+" "+Build.MODEL)
                 .put("androidApi",Build.VERSION.SDK_INT).put("hardware",hardware?:JSONObject.NULL).put("graphicsProfile",graphicsProfile).put("configSha256",configHash).put("fpsMethod","native sliding-window average sampled once per second")
+                .put("trialSplit",trialSplit?:JSONObject.NULL).put("baselineSha256",baselineHash).put("warmupSamples",warmupSamples)
             write(file,data.toString())
         }
     }
     companion object {
+        fun hash(file:File):String=runCatching{MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString(""){"%02x".format(it)}}.getOrDefault("Unknown")
+        fun trial(report:JSONObject?):PerformanceTrial.Result?{
+            if(report==null||report.isNull("trialSplit"))return null
+            return PerformanceTrial.Result(report.optInt("trialSplit",-1),report.optInt("samples"),report.optDouble("averageSampleFps"),report.optInt("thermalStatus",-1),report.optString("baselineSha256"),report.optString("gpu"),report.optString("backend"),report.optString("device"),report.optString("version"))
+        }
         fun read(context:Context,id:String,previous:Boolean=false):JSONObject?=runCatching{
             JSONObject(File(File(context.filesDir,"performance"),id+(if(previous)".previous.json" else ".json")).readText())
         }.getOrNull()

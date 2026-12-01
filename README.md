@@ -76,3 +76,6 @@ Keeps pinned baseline XenDroid for releases. Adds isolated Xendroid+ build/contr
 
 ## v0.7.1 — Universal hardware policy
 Auto profile for untouched games, conservative Adreno thread budgets and stock fallback on other/unclassified GPUs. Hardware diagnostics read actual Vulkan GPU identity after native launch, SoC, RAM and available CPU count. Reports include profile/hardware and cautious recommendations. Adds policy unit tests to release gate. No measured speedup, universal device support, new core or custom drivers claimed. See docs/HARDWARE-PROFILES.md.
+
+## v0.7.2
+Adds an opt-in performance lab with temporary Vulkan draw-split trials, warm-up exclusion, matched session comparison and pinned upstream title guidance. The stable core remains unchanged. See docs/PERFORMANCE.md. Real FPS gains require device testing.
