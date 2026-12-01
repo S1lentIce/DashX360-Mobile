@@ -88,3 +88,6 @@ Adds a bounded local trial history, manual validation, repeatability checks, mea
 
 ## v0.8.0 — Cache manager, native tuning and recomp lab
 Includes opt-in isolated system cache with reversible reset, custom-driver cache isolation, native pipeline controls and reduced redundant JNI polling. Adds a synthetic PPC-to-C++ translator, host execution tests and Android ARM64 cross-compilation check. No game recompilation runtime or measured FPS improvement yet. See docs/CACHE-NATIVE.md and docs/RECOMP-LAB.md.
+
+## v0.8.1
+Canonicalize the Android app-data parent before verifying managed cache paths so legitimate Android storage aliases do not invalidate the symlink guard. Explicit confirmation callback label. Supersedes 0.8.0 for cache handling.

@@ -181,8 +181,8 @@ class DiscLibraryActivity:Activity(){
                         0->choose("Cache mode",listOf("info" to "Isolated mode starts cold. Original cache stays intact.","settings" to "Switch mode for next launch","back" to "Cancel")){j->if(j==1)cache.toggle();cacheMenu(id,name)}
                         3,4,5->{
                             val title=when(i){3->"Reset managed cache?";4->"Restore backup?";else->"Delete inactive cache backups?"}
-                            choose(title,listOf("info" to "Only managed caches are affected; never saves.","settings" to "Confirm","back" to "Cancel")){j->
-                                if(j!=1){cacheMenu(id,name);return@choose}
+                            choose(title,listOf("info" to "Only managed caches are affected; never saves.","settings" to "Confirm","back" to "Cancel")) confirm@{j->
+                                if(j!=1){cacheMenu(id,name);return@confirm}
                                 working=true;io.execute{
                                     val result=runCatching{when(i){3->cache.reset();4->cache.restore();else->cache.purgeBackup()}}
                                     runOnUiThread{working=false;if(!isFinishing&&!isDestroyed){Toast.makeText(this,result.exceptionOrNull()?.message?:"Cache operation complete",Toast.LENGTH_LONG).show();cacheMenu(id,name)}}

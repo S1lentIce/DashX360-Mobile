@@ -8,8 +8,8 @@ import java.io.RandomAccessFile
 class GameCache(private val context:Context,private val game:String){
     init{require(game.matches(Regex("[a-fA-F0-9-]{36}\\.(iso|xex|zar)")))}
     private val settings=context.getSharedPreferences("emu_settings",0)
-    private val root=File(context.filesDir,"managed-core-cache").apply{mkdirs()}
-    private val gameRoot=File(root,game).apply{mkdirs()}
+    private val root=File(context.filesDir.canonicalFile,"managed-core-cache").apply{mkdirs();require(canonicalFile==absoluteFile)}
+    private val gameRoot=File(root,game).apply{mkdirs();require(canonicalFile==absoluteFile)}
     val enabled get()=settings.getBoolean(game+".isolatedCache",false)
     fun toggle(){settings.edit().putBoolean(game+".isolatedCache",!enabled).commit()}
     private fun directory(driver:String):File{
