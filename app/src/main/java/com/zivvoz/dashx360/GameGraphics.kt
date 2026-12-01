@@ -16,6 +16,8 @@ class GameGraphics(private val prefs:SharedPreferences,private val id:String){
     val shaders get()=prefs.getBoolean(id+".shaders",true)
     val threads get()=value("pipelineThreads",listOf(1,2,3,4,5),4)
     val audioFrames get()=value("audioFrames",listOf(8,16,24,32),8)
+    val quietLogging get()=prefs.getBoolean(id+".quietLogging",false)
+    fun toggleQuietLogging(){prefs.edit().putBoolean(id+".quietLogging",!quietLogging).apply()}
     val dynamicPipeline get()=prefs.getBoolean(id+".dynamicPipeline",true)
     val avoidGeometry get()=prefs.getBoolean(id+".avoidGeometry",true)
     val dedicatedAudio get()=prefs.getBoolean(id+".dedicatedAudio",true)
@@ -81,6 +83,7 @@ class GameGraphics(private val prefs:SharedPreferences,private val id:String){
             require(cachePath.none{it=='"'||it=='\\'||it.isISOControl()})
             add("Storage","cache_root","\""+cachePath+"\"")
         }
+        if(quietLogging){add("Logging","log_level",1);add("Logging","log_high_frequency_kernel_calls",false);add("Logging","log_string_format_kernel_calls",false)}
         if(prefs.contains(id+".dynamicPipeline"))add("Vulkan","vulkan_dynamic_pipeline_state",dynamicPipeline)
         if(prefs.contains(id+".avoidGeometry"))add("Vulkan","vulkan_avoid_geometry_shaders",avoidGeometry)
         if(prefs.contains(id+".dedicatedAudio"))add("APU","use_dedicated_xma_thread",dedicatedAudio)

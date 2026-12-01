@@ -25,7 +25,9 @@ jobs:
         with:
           gradle-version: '8.7'
       - name: Test synthetic PPC recompilation
-        run: python3 tools/test_recomp_lab.py
+        run: |
+          python3 tools/test_recomp_lab.py
+          python3 tools/test_recomp_runtime.py
       - name: Build APKs
         run: gradle testDebugUnitTest assembleDebug assembleRelease --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4
@@ -95,6 +97,8 @@ jobs:
           python3 tools/import_upstream.py "$RUNNER_TEMP/dashx360-upstream" app/src/main/assets/upstream/metro.json
           mkdir -p app/src/main/assets/licenses
           cp app/libs/Xenia-LICENSE.txt app/src/main/assets/licenses/
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          cp app/libs/libdash_recomp_test.so app/src/main/jniLibs/arm64-v8a/
       - uses: actions/setup-java@v4
         with:
           java-version: '17'
@@ -109,6 +113,7 @@ jobs:
           set -euo pipefail
           for apk in app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*-unsigned.apk; do
             unzip -l "$apk" | grep 'lib/arm64-v8a/libe.so'
+            unzip -l "$apk" | grep 'lib/arm64-v8a/libdash_recomp_test.so'
             unzip -l "$apk" | grep 'lib/arm64-v8a/libhook_impl.so'
             unzip -l "$apk" | grep 'lib/arm64-v8a/libmain_hook.so'
             unzip -l "$apk" | grep 'assets/config/default_config.toml'

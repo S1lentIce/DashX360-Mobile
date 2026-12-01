@@ -421,16 +421,22 @@ class DiscLibraryActivity:Activity(){
             "settings" to ("Dynamic pipeline state: "+on(g.dynamicPipeline)),
             "settings" to ("Avoid geometry shaders: "+on(g.avoidGeometry)),
             "settings" to ("Dedicated XMA decode: "+on(g.dedicatedAudio)),
-            "settings" to "Reset to core defaults",
+            "settings" to ("Quiet native logging: "+on(g.quietLogging)),
+            "settings" to "Reset pipeline defaults",
             "info" to "Experimental; verify visuals and audio after restart",
             "back" to "Back"
         )){i->
-            when(i){0->g.toggleNative("dynamicPipeline");1->g.toggleNative("avoidGeometry");2->g.toggleNative("dedicatedAudio");3->g.resetNative();5->{advancedGraphics(id,name);return@choose}}
+            when(i){0->g.toggleNative("dynamicPipeline");1->g.toggleNative("avoidGeometry");2->g.toggleNative("dedicatedAudio");3->g.toggleQuietLogging();4->g.resetNative();6->{advancedGraphics(id,name);return@choose}}
             nativeTuning(id,name)
         }
     }
     private fun recompInfo(id:String,name:String){
-        choose("Native Recomp Lab",listOf("info" to "ARM64 translator prototype: synthetic PPC only","info" to "No validated game modules installed","info" to "Normal play uses XenDroid JIT","back" to "Back")){advancedGraphics(id,name)}
+        choose("Native Recomp Lab",listOf("info" to "PPC AOT: loops, branches, bounded guest memory","play" to "Run built-in ARM64 self-test","info" to "No validated game modules installed","info" to "Normal play uses XenDroid JIT","back" to "Back")){i->
+            if(i==1){
+                val result=RecompSelfTest.execute()
+                choose("ARM64 self-test",listOf("info" to result,"back" to "Back")){recompInfo(id,name)}
+            }else if(i==4)advancedGraphics(id,name)else recompInfo(id,name)
+        }
     }
     private fun importCover(uri:Uri,id:String){
         if(working||discs().none{it.optString("file")==id})return

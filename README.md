@@ -91,3 +91,6 @@ Includes opt-in isolated system cache with reversible reset, custom-driver cache
 
 ## v0.8.1
 Canonicalize the Android app-data parent before verifying managed cache paths so legitimate Android storage aliases do not invalidate the symlink guard. Explicit confirmation callback label. Supersedes 0.8.0 for cache handling.
+
+## v0.8.2 — Native runtime lab
+Extends the synthetic AOT translator with bounded branches/loops, CR0 comparison, aligned big-endian word memory and execution limits. Host tests execute generated C++; ARM64 JNI fixture is packaged in normal integrated APKs and can be explicitly run from Native Recomp Lab. No game runtime is available. Adds opt-in quiet native logging; keep default logs for troubleshooting. Stable XenDroid JIT is unchanged.

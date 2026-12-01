@@ -37,6 +37,14 @@ jobs:
           python3 tools/recomp_lab.py "$RUNNER_TEMP/recomp/demo.ppc" "$RUNNER_TEMP/recomp/demo.cpp"
           "$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang++" -std=c++17 -O2 -c "$RUNNER_TEMP/recomp/demo.cpp" -o "$RUNNER_TEMP/recomp/demo.o"
           readelf -h "$RUNNER_TEMP/recomp/demo.o" | grep AArch64
+      - name: Build ARM64 synthetic runtime self-test
+        run: |
+          set -euo pipefail
+          mkdir -p core-export
+          python3 tools/recomp_runtime.py "$RUNNER_TEMP/recomp/runtime.cpp"
+          "$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang++" -std=c++17 -O2 -shared -fPIC -fno-exceptions -fno-rtti -nostdlib++ "$RUNNER_TEMP/recomp/runtime.cpp" tools/recomp_selftest.cpp -o core-export/libdash_recomp_test.so
+          readelf -h core-export/libdash_recomp_test.so | grep AArch64
+          readelf -Ws core-export/libdash_recomp_test.so | grep Java_com_zivvoz_dashx360_RecompSelfTest_runNative
       - name: Compile native Android library
         run: |
           cd "$RUNNER_TEMP/xendroid"
@@ -60,6 +68,8 @@ jobs:
         run: |
           mkdir -p app/libs
           cp "$RUNNER_TEMP/xendroid/emulator-core/build/outputs/aar/emulator-core-release.aar" app/libs/xendroid-core.aar
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          cp core-export/libdash_recomp_test.so app/src/main/jniLibs/arm64-v8a/
           unzip -l app/libs/xendroid-core.aar | grep 'jni/arm64-v8a/libe.so'
           git init "$RUNNER_TEMP/dashx360-upstream"
           git -C "$RUNNER_TEMP/dashx360-upstream" fetch --depth=1 https://github.com/ZivvoZ/dashx360.git 7d92705cf2131e6159120cfa5ae10736ddfabf68
