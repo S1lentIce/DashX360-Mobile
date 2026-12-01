@@ -19,7 +19,30 @@ class RecompMarketplaceActivity:Activity(){
     private val prefs by lazy{getSharedPreferences("recomp_market",0)}
     private var downloading=false
     @Volatile private var cancelled=false
-    private var view:MetroOverlay?=null
+    private var view:MarketView?=null
+    private val artworkIo=Executors.newSingleThreadExecutor()
+    private val coverCatalog by lazy{CoverCatalog(this)}
+    private val covers=object:android.util.LruCache<String,android.graphics.Bitmap>(16*1024*1024){override fun sizeOf(key:String,value:android.graphics.Bitmap)=value.allocationByteCount}
+    private val requested=mutableSetOf<String>()
+    private fun art(e:RecompCatalog.Entry):android.graphics.Bitmap?{
+        covers.get(e.repo)?.let{return it}
+        if(e.platform!="Xbox 360"||!requested.add(e.repo)||artworkIo.isShutdown)return null
+        artworkIo.execute{
+            val result=runCatching{
+                val dir=File(cacheDir,"market-covers").apply{mkdirs()}
+                val f=File(dir,e.repo.replace('/','_')+".jpg")
+                if(!f.isFile){
+                    val alias=when(e.repo){"SansNope/MarathonRecomp-Android"->"Sonic the Hedgehog";"Masterllgod/naruto-storm-2-port-nativo"->"Naruto Shippuden: Ultimate Ninja Storm 2";else->e.title}
+                    val id=if(e.repo=="dfdx047/Zandatsu")"4B4E080A" else ""
+                    val match=coverCatalog.exact(alias,id)?:return@runCatching null
+                    if(!coverCatalog.download(match,f))return@runCatching null
+                }
+                android.graphics.BitmapFactory.decodeFile(f.path)
+            }.getOrNull()
+            runOnUiThread{if(!isDestroyed&&!isFinishing&&result!=null){covers.put(e.repo,result);view?.invalidate()}}
+        }
+        return null
+    }
     private var returnAction:()->Unit={finish()}
     private var currentFilter:List<RecompCatalog.Entry> = emptyList()
     private var currentTitle="All ports"
@@ -27,26 +50,35 @@ class RecompMarketplaceActivity:Activity(){
     private fun panel(title:String,rows:List<Pair<String,String>>,back:()->Unit,select:(Int)->Unit){
         returnAction=back
         view?.let{root.removeView(it)}
-        val v=MetroOverlay(this,title,rows,select,back);view=v;root.addView(v,FrameLayout.LayoutParams(-1,-1));v.requestFocus()
+        val v=MarketView(this,title,"information and actions",rows.map{MarketView.Card(it.second,it.first)},"list",::art,select,back);view=v;root.addView(v,FrameLayout.LayoutParams(-1,-1));v.requestFocus()
     }
     private fun installed(e:RecompCatalog.Entry):Boolean{
         val pkg=prefs.getString(e.repo,"").orEmpty()
         return pkg.isNotBlank()&&packageManager.getLaunchIntentForPackage(pkg)!=null
     }
+    private fun showCards(title:String,subtitle:String,cards:List<MarketView.Card>,mode:String,back:()->Unit,select:(Int)->Unit){
+        returnAction=back;view?.let{root.removeView(it)}
+        val v=MarketView(this,title,subtitle,cards,mode,::art,select,back);view=v;root.addView(v,FrameLayout.LayoutParams(-1,-1));v.requestFocus()
+    }
     private fun catalog(){
-        val rows=listOf("star" to "Featured • Need for Speed: Most Wanted","gamepad" to ("All ports • "+RecompCatalog.entries.size),
-            "filter" to "Browse by original platform","filter" to "Browse by genre","play" to "Installed via Marketplace",
-            "info" to "Experimental / alpha / beta","info" to "About & sources","back" to "Back")
-        panel("Recomp Marketplace",rows,{finish()}){i->when(i){
-            0->{currentFilter=RecompCatalog.entries;currentTitle="All ports";details(RecompCatalog.entries.first())}
+        val featured=RecompCatalog.entries.first()
+        val tiles=listOf(MarketView.Card(featured.title,"star",featured,"Featured • Xbox original • native Vulkan"),
+            MarketView.Card("All ports ("+RecompCatalog.entries.size+")","gamepad"),
+            MarketView.Card("Search","filter"),MarketView.Card("Platforms","disc"),
+            MarketView.Card("Genres","filter"),MarketView.Card("Installed","play"),MarketView.Card("Experimental","info"))
+        showCards("featured","featured     games     platforms     downloads",tiles,"home",{finish()}){i->when(i){
+            0->{currentFilter=RecompCatalog.entries;currentTitle="All ports";details(featured)}
             1->listPorts("All ports",RecompCatalog.entries)
-            2->categories(true)
-            3->categories(false)
-            4->listPorts("Installed",RecompCatalog.entries.filter{installed(it)})
-            5->listPorts("Experimental",RecompCatalog.entries.filter{it.stage!="Release"})
-            6->panel("About",listOf("info" to "Publisher APKs; no game files included","info" to "SHA-256 checks bytes, not malware or compatibility","info" to "Catalog research: Recompa, recomp.gg, developer GitHub","back" to "Back"),{catalog()}){catalog()}
-            7->finish()
+            2->searchPorts()
+            3->categories(true)
+            4->categories(false)
+            5->listPorts("Installed",RecompCatalog.entries.filter{installed(it)})
+            6->listPorts("Experimental",RecompCatalog.entries.filter{it.stage!="Release"})
         }}
+    }
+    private fun searchPorts(){
+        val field=android.widget.EditText(this).apply{setSingleLine(true);hint="Title or developer"}
+        android.app.AlertDialog.Builder(this).setTitle("Search Marketplace").setView(field).setPositiveButton("Search"){_,_->listPorts("Search results",RecompCatalog.filter(query=field.text.toString().trim()))}.setNegativeButton("Back"){_,_->MetroAudio.back(this)}.show()
     }
     private fun categories(byPlatform:Boolean){
         val values=RecompCatalog.entries.map{if(byPlatform)it.platform else it.genre}.distinct().sorted()
@@ -56,25 +88,45 @@ class RecompMarketplaceActivity:Activity(){
     }
     private fun listPorts(title:String,entries:List<RecompCatalog.Entry>){
         currentTitle=title;currentFilter=entries
-        val rows=entries.map{e->(if(installed(e))"play" else "gamepad") to (e.title+" • "+e.tag+if(e.stage!="Release")" ["+e.stage+"]" else "")}.toMutableList()
-        if(rows.isEmpty())rows.add("info" to "No matching ports")
-        rows.add("back" to "Back")
-        panel(title,rows,{catalog()}){i->if(i in entries.indices)details(entries[i])else catalog()}
+        if(entries.isEmpty()){panel(title,listOf("info" to "No matching ports","back" to "Back"),{catalog()}){catalog()};return}
+        showCards(title,"browse games • "+entries.size+" ports",entries.map{e->MarketView.Card(e.title,if(installed(e))"play" else "gamepad",e,e.tag)},"grid",{catalog()}){i->if(i in entries.indices)details(entries[i])}
     }
     private fun returnToList(){listPorts(currentTitle,currentFilter)}
     private fun details(e:RecompCatalog.Entry){
         val pkg=prefs.getString(e.repo,"").orEmpty()
         val launch=if(pkg.isNotBlank())packageManager.getLaunchIntentForPackage(pkg)else null
-        val rows=listOf("info" to (e.platform+" • "+e.genre+" • "+e.stage),
+        val guide=RecompRequirements.forEntry(e)
+        val rows=mutableListOf("info" to (e.platform+" • "+e.genre+" • "+RecompRequirements.stage(e)),
             "info" to ("Version "+e.tag+" • "+android.text.format.Formatter.formatFileSize(this,e.bytes)),
-            "info" to ("Game files: "+e.assets),"info" to e.graphics,
-            "info" to ("ARM64 / Android API "+e.minApi+"+ (market policy)"),
             "insert" to "Download publisher APK (SHA-256 checked)",
+            "info" to "Installation checklist / required files",
             "play" to if(launch!=null)"Launch installed port" else "Install port first",
+            "gamepad" to if(pkg.isNotBlank()&&ManualLibrary.contains(this,pkg))"Remove from My Games" else "Add installed port to My Games",
             "info" to "Open developer release / setup guide","back" to "Back")
         panel(e.title,rows,{returnToList()}){i->
-            when(i){5->confirm(e);6->if(launch!=null)startActivity(launch)else details(e);7->runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(e.page)))};8->returnToList()}
+            when(i){2->confirm(e);3->requirements(e,guide);4->if(launch!=null)startActivity(launch)else details(e)
+                5->if(launch!=null&&pkg.isNotBlank()){ManualLibrary.toggle(this,pkg);details(e)}else notice(e,"Install port before adding it to My Games")
+                6->runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(e.page)))};7->returnToList()}
         }
+    }
+    private fun requirements(e:RecompCatalog.Entry,g:RecompRequirements.Guide){
+        val compatible=Build.SUPPORTED_ABIS.contains("arm64-v8a")&&Build.VERSION.SDK_INT>=e.minApi&&packageManager.hasSystemFeature("android.hardware.vulkan.version")
+        val rows=listOf("info" to ("Status: "+RecompRequirements.stage(e)),
+            "info" to ("Device: "+if(compatible)"basic requirements detected; gameplay untested" else "basic hardware check failed"),
+            "info" to ("ARM64 • API "+e.minApi+"+ (market policy) • "+e.graphics),
+            "info" to ("RAM: "+g.ram),"info" to ("APK: "+android.text.format.Formatter.formatFileSize(this,e.bytes)),
+            "info" to ("Game storage: "+g.storage),"info" to ("Required original files: "+g.files),
+            "info" to ("Setup: "+g.setup),"info" to ("Optional: "+g.optional),
+            "info" to "Other public dependencies: no separate verified downloads in this catalog",
+            "info" to "Open full publisher instructions","back" to "Back")
+        panel("Installation • "+e.title,rows,{details(e)}){i->when(i){10->runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(e.page)))};11->details(e);else->fullRequirement(e,rows[i].second)}}
+    }
+    private fun fullRequirement(e:RecompCatalog.Entry,value:String){
+        // Split longer instructions across multiple rows rather than clipping the original.
+        val chunks=mutableListOf<String>();var line=""
+        for(word in value.split(" ")){if(line.length+word.length>105&&line.isNotBlank()){chunks.add(line);line=word}else line=if(line.isEmpty())word else "$line $word"}
+        if(line.isNotBlank())chunks.add(line)
+        panel("Requirement",chunks.map{"info" to it}+listOf("back" to "Back"),{requirements(e,RecompRequirements.forEntry(e))}){requirements(e,RecompRequirements.forEntry(e))}
     }
     private fun confirm(e:RecompCatalog.Entry){
         panel("Download "+e.title,listOf("info" to "Third-party native app; review developer and permissions",
@@ -121,5 +173,5 @@ class RecompMarketplaceActivity:Activity(){
     }
     private fun notice(e:RecompCatalog.Entry,s:String){panel(e.title,listOf("info" to s,"back" to "Back"),{details(e)}){details(e)}}
     override fun onBackPressed(){MetroAudio.back(this);if(downloading)cancelled=true else returnAction()}
-    override fun onDestroy(){cancelled=true;io.shutdownNow();super.onDestroy()}
+    override fun onDestroy(){cancelled=true;io.shutdownNow();artworkIo.shutdownNow();super.onDestroy()}
 }

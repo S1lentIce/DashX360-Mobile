@@ -103,3 +103,6 @@ Shared back audio uses imported original resources with a local tone fallback. C
 
 ## v0.9.2 — Expanded Recomp Marketplace
 13 curated pinned third-party APKs, original platform/genre filters, installed-through-marketplace view, release maturity, exact game-data guidance and graphics requirements. Most Wanted Xbox Black Edition featured. Download cache namespaced by publisher and release; corrected hardware Back navigation. SHA-256 only verifies bytes. All device compatibility, ports and installation flows require testing. See docs/RECOMP-CATALOG.md.
+
+## v0.9.3 — Metro Marketplace and manual game library
+Full-screen Canvas marketplace with featured tiles, cover grid, search, filters, touch/controller navigation, detailed per-port requirements, explicit install and opt-in My Games membership. Xbox 360 covers use existing x360db exact-match lookup; missing/unavailable art uses vector fallback. Public release does not mean stable. The rejected 2D editor is replaced by the 360sona official online editor in a restricted WebView with external browser fallback. This is not the native SDK and does not synchronize avatar manifests or Xbox Live data. Native 360sona SDK requires the owner's registered app and license. See docs/INTEGRATIONS.md. Device tests pending.

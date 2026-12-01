@@ -93,7 +93,7 @@ class UpstreamActivity : Activity() {
         item("Xbox Cloud Gaming","Sign in through the official cloud site."){external{cloud()}},
         item("Xbox profile","Open official Xbox profile in browser."){external{openUrl("https://account.xbox.com/")}},
         item("Local friends","Offline contacts, not Xbox Live presence."){friends()},
-        item("Local avatar","Customize your offline avatar."){external{avatars()}},
+        item("3D avatar","Open the 360sona editor."){external{avatars()}},
         item("Service status","Official Xbox network status."){external{openUrl("https://support.xbox.com/xbox-live-status")}}
     ))}
     private fun gamingHub(){
@@ -136,13 +136,14 @@ class UpstreamActivity : Activity() {
             item("Themes","Choose the original dashboard or another color scheme."){themeMenu()},
             item("Audio","Enable original dashboard navigation and selection sounds.",{if(prefs.getBoolean("sounds",true))"On" else "Off"}){prefs.edit().putBoolean("sounds",!prefs.getBoolean("sounds",true)).apply();scene.invalidate()},
             item("Profile","Edit your local gamertag, gamer picture and personal information."){profile()},
-            item("Avatar Editor","Customize your local avatar."){external{avatars()}},
+            item("Avatar Editor","Open the classic 3D avatar editor."){external{avatars()}},
             item("Xbox Live","Open official Xbox network services."){xboxNetwork()},
             item("Controllers","Pair a Bluetooth controller or connect a USB gamepad."){external{startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))}},
             item("Network","Manage Wi-Fi and network connections."){external{startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))}},
             item("Storage & resources","Import the original dashboard artwork, audio and boot video."){artworkDialog()},
             item("Startup","Replay the original Xbox 360 startup sequence."){external{boot()}},
             item("Gaming","Open the cloud gaming and Xbox 360 disc library."){external{gamingHub()}},
+            item("Manage My Games","Select apps for the game library."){external{manageGames()}},
             item("Achievements","View your local achievements and Gamerscore."){achievements()},
             item("System Update","Check, download and install updates inside DashX360.",{packageManager.getPackageInfo(packageName,0).versionName?:""}){external{updater.check(true)}},
             item("Android settings","Open device settings when a system feature requires it."){external{startActivity(Intent(Settings.ACTION_SETTINGS))}}
@@ -364,7 +365,7 @@ class UpstreamActivity : Activity() {
             }.distinctBy{it.pkg}.sortedBy{it.name.lowercase()}.also{installedCache=it}
     }
     private fun launch(pkg:String){
-        when(pkg){"dash:recomp"->{marketplace();return};"dash:cloud"->{cloud();return};"dash:emulator"->{emulator();return};"dash:remote"->{startActivity(Intent(this,CloudActivity::class.java).putExtra("remote",true));return};"dash:games"->{library("games");return}}
+        when(pkg){"dash:manage-games"->{manageGames();return};"dash:recomp"->{marketplace();return};"dash:cloud"->{cloud();return};"dash:emulator"->{emulator();return};"dash:remote"->{startActivity(Intent(this,CloudActivity::class.java).putExtra("remote",true));return};"dash:games"->{library("games");return}}
         val i=packageManager.getLaunchIntentForPackage(pkg)
         if(i==null){Toast.makeText(this,"App unavailable",Toast.LENGTH_SHORT).show();return}
         runCatching{startActivity(i)}.onSuccess {
@@ -379,11 +380,19 @@ class UpstreamActivity : Activity() {
     private fun library(mode:String){
         val all=installed()
         val list=when(mode){
-            "games"->all.filter{it.game}
+            "games"->all.filter{ManualLibrary.contains(this,it.pkg)}.map{it.copy(game=true)}+Installed("Manage My Games","dash:manage-games",true)
             "pins","recent"->readList(mode).mapNotNull{p->all.find{it.pkg==p}}
             else->all
         }
         scene.openLibrary(mode,list)
+    }
+    private fun manageGames(query:String=""){
+        val all=installed().filter{query.isBlank()||it.name.contains(query,true)||it.pkg.contains(query,true)}
+        val entries=mutableListOf(item("Search applications","Find a game or app to add."){metroInput("Find game","Name or package",query){q->scene.backMenu();manageGames(q)}},
+            item("My Games","Return to your manually selected collection."){external{library("games")}})
+        all.forEach{app->entries.add(item(app.name,"Select to add or remove only from My Games. Installed application and data stay intact.",
+            {if(ManualLibrary.contains(this,app.pkg))"Added" else "Not added"}){ManualLibrary.toggle(this,app.pkg);scene.invalidate()})}
+        scene.openMenu("Manage My Games","choose your installed games",entries)
     }
     private fun pins(){
         val all=installed()
@@ -423,7 +432,7 @@ class UpstreamActivity : Activity() {
             item("View Rep","Xbox network reputation is unavailable offline."){scene.openMenu("Reputation","local profile",listOf(item("Not connected","Xbox network reputation is not available offline."){scene.backMenu()}))},
             item("Game Defaults","Choose local preferences for individual discs."){external{emulator()}},
             item("Xbox Live","Official Xbox account and online services."){xboxNetwork()},
-            item("Customize Avatar","Edit a local character inspired by the original dashboard."){external{avatars()}},
+            item("Customize Avatar","Open the 360sona classic 3D avatar editor."){external{avatars()}},
             item("Account Security","Manage Android device security."){external{startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))}},
             item("Manage Exercise Info","Online exercise information is unsupported."){scene.openMenu("Exercise Info","local profile",listOf(item("Unavailable","No exercise service is connected."){scene.backMenu()}))}
         ),"profile")
@@ -803,7 +812,7 @@ class UpstreamActivity : Activity() {
             text(c,"⌄ sort",286f,68f,18f);text(c,"titles",286f,96f,21f)
             val title=when(mode){"games"->"My Games";"pins"->"My Pins";"recent"->"Recent";"gaming"->"Xbox Gaming";else->"My Apps"}
             paint.textSize=30f;text(c,title,1202f-paint.measureText(title),96f,30f)
-            text(c,"${libItems.size} items",1065f,122f,18f)
+            text(c,"${libItems.count{it.pkg!="dash:manage-games"}} items",1065f,122f,18f)
             libItems.getOrNull(libSelected)?.let{text(c,it.name.take(25),950f,150f,17f)}
             c.save();c.clipRect(60f,160f,1280f,570f);c.translate(slide,0f)
             val visible=libItems.indices.filter{libraryRect(it).right>=55 && libraryRect(it).left<=1280}
@@ -817,13 +826,14 @@ class UpstreamActivity : Activity() {
                 text(c,if(item.pkg.startsWith("dash:"))"Xbox service" else if(item.game)"Android game" else "Android app",r.left+14,r.bottom-10,14f,0xFF777777.toInt());c.restore()
             }
             c.restore()
-            if(libItems.isEmpty())text(c,"No installed items found",80f,360f,28f)
+            if(libItems.isEmpty())text(c,"No selected items",80f,360f,28f)
             footer(c,listOf(Triple("A","Launch",0xFF6CB344.toInt()),Triple("B","Back",0xFFD73A3A.toInt()),Triple("X","Change cover",0xFF277DB8.toInt()),Triple("Y","Filters / pins",0xFFE0C33C.toInt())),75f,677f)
         }
         private fun footer(c:Canvas,items:List<Triple<String,String,Int>>,left:Float,y:Float){var x=left;for((key,label,color) in items){paint.color=color;c.drawCircle(x+9,y-6,9f,paint);text(c,key,x+5,y-2,12f);text(c,label,x+24,y,15f);x+=32+paint.measureText(label)+22}}
         private fun filterLibrary(){
             openMenu("Show Me","library",listOf(
-                item("All games","Browse installed Android games."){external{library("games")}},
+                item("My Games","Browse manually selected games."){external{library("games")}},
+                item("Manage My Games","Select which installed apps appear in My Games."){external{manageGames()}},
                 item("Xbox 360 discs","Open your local virtual disc collection."){external{emulator()}},
                 item("All apps","Browse installed applications."){external{library("apps")}},
                 item("My Pins","View pinned items."){external{library("pins")}},
