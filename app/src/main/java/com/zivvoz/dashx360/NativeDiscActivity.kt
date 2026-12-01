@@ -244,7 +244,7 @@ class NativeDiscActivity:Activity(),SurfaceHolder.Callback{
     }
     override fun onBackPressed(){
         if(!booted){finish();return}
-        if(guideVisible){closeGuide();return}
+        if(guideVisible){MetroAudio.back(this);closeGuide();return}
         controls?.release();releaseInputs();runningCached=false;runningCheckedAt=0;guideVisible=true
         runCatching{call("pause")};openGuide()
     }

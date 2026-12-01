@@ -64,12 +64,14 @@ class MetroOverlay(private val activity:android.app.Activity,private val heading
         if(items.size>count)text(c,(selected+1).toString()+" / "+items.size,879f,604f,18f,0xFF333638.toInt())
         c.restore()
     }
+    private fun goBack(){MetroAudio.back(activity);back()}
+    private fun select(i:Int){if(items[i].first=="back"||items[i].first=="exit")MetroAudio.back(activity);selectedAction(i)}
     fun key(code:Int):Boolean{
         when(code){
             KeyEvent.KEYCODE_DPAD_UP->selected=(selected-1).coerceAtLeast(0)
             KeyEvent.KEYCODE_DPAD_DOWN->selected=(selected+1).coerceAtMost(items.lastIndex)
-            KeyEvent.KEYCODE_BUTTON_A,KeyEvent.KEYCODE_ENTER,KeyEvent.KEYCODE_DPAD_CENTER->selectedAction(selected)
-            KeyEvent.KEYCODE_BUTTON_B,KeyEvent.KEYCODE_BACK,KeyEvent.KEYCODE_ESCAPE,KeyEvent.KEYCODE_BUTTON_MODE->back()
+            KeyEvent.KEYCODE_BUTTON_A,KeyEvent.KEYCODE_ENTER,KeyEvent.KEYCODE_DPAD_CENTER->select(selected)
+            KeyEvent.KEYCODE_BUTTON_B,KeyEvent.KEYCODE_BACK,KeyEvent.KEYCODE_ESCAPE,KeyEvent.KEYCODE_BUTTON_MODE->goBack()
             else->return false
         };invalidate();return true
     }
@@ -81,7 +83,7 @@ class MetroOverlay(private val activity:android.app.Activity,private val heading
             val delta=touchDown-y
             if(kotlin.math.abs(delta)>40f){selected=(selected+(delta/51f).toInt().let{if(it==0)if(delta>0)1 else -1 else it}).coerceIn(0,items.lastIndex);invalidate();return true}
             val start=(selected-3).coerceAtLeast(0).coerceAtMost((items.size-8).coerceAtLeast(0))
-            if(x in 307f..973f&&y in 166f..574f){val i=start+((y-166f)/51f).toInt();if(i in items.indices){selected=i;selectedAction(i)}}else if(y>=578f||x !in 300f..980f)back()
+            if(x in 307f..973f&&y in 166f..574f){val i=start+((y-166f)/51f).toInt();if(i in items.indices){selected=i;select(i)}}else if(y>=578f||x !in 300f..980f)goBack()
             invalidate()
         };return true
     }

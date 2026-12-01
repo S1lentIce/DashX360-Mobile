@@ -86,8 +86,18 @@ class UpstreamActivity : Activity() {
     private val io=Executors.newSingleThreadExecutor()
     private fun openUrl(url:String){runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))}.onFailure{Toast.makeText(this,"No browser available",Toast.LENGTH_SHORT).show()}}
     private fun cloud(){startActivity(Intent(this,CloudActivity::class.java))}
+    private fun marketplace(){startActivity(Intent(this,RecompMarketplaceActivity::class.java))}
+    private fun avatars(){startActivity(Intent(this,AvatarActivity::class.java))}
+    private fun xboxNetwork(){scene.openMenu("Xbox Live","official Xbox network / local dashboard",listOf(
+        item("Sign in / Xbox account","Open the official Xbox account website; no password captured by DashX360.",{"External"}){external{openUrl("https://www.xbox.com/pt-BR/")}},
+        item("Xbox Cloud Gaming","Sign in through the official cloud site."){external{cloud()}},
+        item("Xbox profile","Open official Xbox profile in browser."){external{openUrl("https://account.xbox.com/")}},
+        item("Local friends","Offline contacts, not Xbox Live presence."){friends()},
+        item("Local avatar","Customize your offline avatar."){external{avatars()}},
+        item("Service status","Official Xbox network status."){external{openUrl("https://support.xbox.com/xbox-live-status")}}
+    ))}
     private fun gamingHub(){
-        val entries=listOf(Installed("Xbox Cloud Gaming","dash:cloud",true),Installed("Xbox 360 Games","dash:emulator",true),Installed("Remote Play","dash:remote",true),Installed("My Games","dash:games",true))
+        val entries=listOf(Installed("Xbox Cloud Gaming","dash:cloud",true),Installed("Xbox 360 Games","dash:emulator",true),Installed("Remote Play","dash:remote",true),Installed("My Games","dash:games",true),Installed("Recomp Marketplace","dash:recomp",true))
         scene.openLibrary("gaming",entries)
     }
     private fun emulator(){startActivity(Intent(this,DiscLibraryActivity::class.java))}
@@ -126,6 +136,8 @@ class UpstreamActivity : Activity() {
             item("Themes","Choose the original dashboard or another color scheme."){themeMenu()},
             item("Audio","Enable original dashboard navigation and selection sounds.",{if(prefs.getBoolean("sounds",true))"On" else "Off"}){prefs.edit().putBoolean("sounds",!prefs.getBoolean("sounds",true)).apply();scene.invalidate()},
             item("Profile","Edit your local gamertag, gamer picture and personal information."){profile()},
+            item("Avatar Editor","Customize your local avatar."){external{avatars()}},
+            item("Xbox Live","Open official Xbox network services."){xboxNetwork()},
             item("Controllers","Pair a Bluetooth controller or connect a USB gamepad."){external{startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))}},
             item("Network","Manage Wi-Fi and network connections."){external{startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))}},
             item("Storage & resources","Import the original dashboard artwork, audio and boot video."){artworkDialog()},
@@ -146,6 +158,7 @@ class UpstreamActivity : Activity() {
     private val upstreamZip="https://codeload.github.com/ZivvoZ/dashx360/zip/7d92705cf2131e6159120cfa5ae10736ddfabf68"
     private fun playSound(name:String){
         if(recoveryMode||!runCatching{prefs.getBoolean("sounds",true)}.getOrDefault(true))return
+        if(name=="14. Back.mp3"){MetroAudio.back(this);return}
         val id=soundIds[name] ?: return
         if(id in readySounds)runCatching{pool?.play(id,.75f,.75f,1,0,1f)}
     }
@@ -351,7 +364,7 @@ class UpstreamActivity : Activity() {
             }.distinctBy{it.pkg}.sortedBy{it.name.lowercase()}.also{installedCache=it}
     }
     private fun launch(pkg:String){
-        when(pkg){"dash:cloud"->{cloud();return};"dash:emulator"->{emulator();return};"dash:remote"->{startActivity(Intent(this,CloudActivity::class.java).putExtra("remote",true));return};"dash:games"->{library("games");return}}
+        when(pkg){"dash:recomp"->{marketplace();return};"dash:cloud"->{cloud();return};"dash:emulator"->{emulator();return};"dash:remote"->{startActivity(Intent(this,CloudActivity::class.java).putExtra("remote",true));return};"dash:games"->{library("games");return}}
         val i=packageManager.getLaunchIntentForPackage(pkg)
         if(i==null){Toast.makeText(this,"App unavailable",Toast.LENGTH_SHORT).show();return}
         runCatching{startActivity(i)}.onSuccess {
@@ -409,7 +422,8 @@ class UpstreamActivity : Activity() {
             item("Edit Profile","Change gamertag, motto, name, location, bio and gamer picture."){editProfileMenu()},
             item("View Rep","Xbox network reputation is unavailable offline."){scene.openMenu("Reputation","local profile",listOf(item("Not connected","Xbox network reputation is not available offline."){scene.backMenu()}))},
             item("Game Defaults","Choose local preferences for individual discs."){external{emulator()}},
-            item("Sign-in Preferences","This profile is stored on the device."){scene.openMenu("Sign-in Preferences","local profile",listOf(item("Local profile","Xbox network sign-in is not implemented.",{"Offline"}){scene.backMenu()}))},
+            item("Xbox Live","Official Xbox account and online services."){xboxNetwork()},
+            item("Customize Avatar","Edit a local character inspired by the original dashboard."){external{avatars()}},
             item("Account Security","Manage Android device security."){external{startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))}},
             item("Manage Exercise Info","Online exercise information is unsupported."){scene.openMenu("Exercise Info","local profile",listOf(item("Unavailable","No exercise service is connected."){scene.backMenu()}))}
         ),"profile")
@@ -467,7 +481,10 @@ class UpstreamActivity : Activity() {
             "settings"->consoleSettings()
             "themes"->themeMenu()
             "updates"->updater.check(true)
-            "messages","party","signin"->scene.openMenu(when(key){"messages"->"Messages";"party"->"Party";else->"Sign In / Out"},"Xbox services",listOf(item("Xbox network","Official account, messages and party are not connected to the local dashboard.",{"Offline"}){external{openUrl("https://www.xbox.com/pt-BR/")}},item("Back","Return to dashboard."){scene.backMenu()}))
+            "marketplace"->marketplace()
+            "avatar"->avatars()
+            "signin"->xboxNetwork()
+            "messages","party"->scene.openMenu(when(key){"messages"->"Messages";"party"->"Party";else->"Sign In / Out"},"Xbox services",listOf(item("Xbox network","Official account, messages and party are not connected to the local dashboard.",{"Offline"}){external{openUrl("https://www.xbox.com/pt-BR/")}},item("Back","Return to dashboard."){scene.backMenu()}))
         }
     }
     private fun action(id:String){
@@ -483,9 +500,9 @@ class UpstreamActivity : Activity() {
             id.contains("Theme",true)->themeMenu()
             id.contains("Settings",true)->consoleSettings()
             id.contains("Friends",true)->friends()
-            id.contains("Sign",true)->profile()
+            id.contains("Sign",true)->xboxNetwork()
             id.contains("Shutdown",true)->finish()
-            id=="games.marketplace"->gamingHub()
+            id=="games.marketplace"->marketplace()
             id=="apps.browse"->openUrl("https://play.google.com/store/apps")
             id.contains("youtube")->findApp("youtube")
             id.contains("netflix")->findApp("netflix")
@@ -685,12 +702,12 @@ class UpstreamActivity : Activity() {
         private var guideAnim:ValueAnimator?=null
         private val guideTabs=listOf("Marketplace","Xbox Guide","Media","Settings")
         private val guideMenus=listOf(
-            listOf("Xbox Gaming" to "gaming","My Games" to "games","My Apps" to "apps"),
+            listOf("Xbox Gaming" to "gaming","Recomp Marketplace" to "marketplace","My Games" to "games","My Apps" to "apps"),
             listOf("Xbox Dashboard" to "home","Friends" to "friends","Messages" to "messages","Party" to "party","Achievements" to "achievements","Profile" to "profile","Sign In / Out" to "signin"),
             listOf("Music" to "music","Video" to "video","Recent" to "recent","My Pins" to "pins"),
             listOf("Console Settings" to "settings","Themes" to "themes","System Update" to "updates","Edit Profile" to "profile"))
         fun toggleGuide(){if(guideOpen){hideGuide();return};guideOpen=true;guideTab=1;guideRow=0;guideAnim?.cancel();guideAnim=ValueAnimator.ofFloat(0f,1f).apply{duration=220;interpolator=DecelerateInterpolator();addUpdateListener{guideProgress=it.animatedValue as Float;postInvalidateOnAnimation()};start()};invalidate()}
-        fun hideGuide(){guideOpen=false;guideAnim?.cancel();invalidate()}
+        fun hideGuide(){if(guideOpen)playSound("14. Back.mp3");guideOpen=false;guideAnim?.cancel();invalidate()}
         fun goHome(){menus.clear();libMode=null;guideOpen=false;if(tab!=1)transition(1)else invalidate()}
         private fun guideMove(dx:Int,dy:Int){if(dx!=0){guideTab=(guideTab+dx).coerceIn(0,guideTabs.lastIndex);guideRow=0};if(dy!=0)guideRow=(guideRow+dy).coerceIn(0,guideMenus[guideTab].lastIndex);playSound("tile-hover.wav");invalidate()}
         private fun drawGuide(c:Canvas){
@@ -1032,7 +1049,7 @@ class UpstreamActivity : Activity() {
                 KeyEvent.KEYCODE_BUTTON_SELECT->achievements()
                 KeyEvent.KEYCODE_BUTTON_L2->switchTab(-1)
                 KeyEvent.KEYCODE_BUTTON_R2->switchTab(1)
-                KeyEvent.KEYCODE_BUTTON_B,KeyEvent.KEYCODE_ESCAPE,KeyEvent.KEYCODE_BACK->{if(tab!=1)transition(1)else{selected=0;animateFocus()}}
+                KeyEvent.KEYCODE_BUTTON_B,KeyEvent.KEYCODE_ESCAPE,KeyEvent.KEYCODE_BACK->{playSound("14. Back.mp3");if(tab!=1)transition(1)else{selected=0;animateFocus()}}
                 else->return super.onKeyDown(keyCode,event)
             }
             return true
@@ -1061,7 +1078,7 @@ class UpstreamActivity : Activity() {
                         val h=headers.getJSONObject(i);if(x>=h.f("x")-8 && x<=h.f("x")+h.f("w")+8){switchTab(i-tab);return true}
                     }
                 }
-                if(y>640){when{ x in 385f..485f->gamingHub();else->guide()};return true}
+                if(y>640){when{ x in 315f..385f->onKeyDown(KeyEvent.KEYCODE_BACK,KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_BACK));x in 385f..485f->gamingHub();else->guide()};return true}
                 if(y<95 && x>900){profile();return true}
                 if(tab==0){search();return true}
                 for((i,t) in tiles().withIndex()){if(box(t).contains(x,y)){selected=i;animateFocus();action(t.getString("command"));return true}}

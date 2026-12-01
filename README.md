@@ -97,3 +97,6 @@ Extends the synthetic AOT translator with bounded branches/loops, CR0 comparison
 
 ## v0.9.0 — Hybrid execution preview
 Read-only XEX2 metadata analyzer, original Grid Runner PPC AOT demo with bounded graphics service, ARM64 JNI entrypoint and explicit JIT/AOT-demo/cloud routes in Metro Execution Center. Host and Android build tests configured. No commercial game recompilation, real Xbox kernel/Xenos translation or measured FPS gain. See docs/RECOMP-LAB.md.
+
+## v0.9.1 — Marketplace, audio and social foundation
+Shared back audio uses imported original resources with a local tone fallback. Cloud WebView allows media playback and requests media audio focus; browser fallback remains necessary if WebRTC audio is unsupported. Recomp Marketplace lists three pinned Android publisher APKs, downloads only the APK, checks exact byte count and SHA-256, and hands installation to Android after explicit confirmation. Original owned game data must be supplied to each port. No silent install, no commercial game files. Local avatar editor uses original 2D artwork and persistent customization. Xbox Live menu links to official services; no Xbox account token, friends/presence, achievements sync or official avatars are implemented. Full Xbox services depend on authorized access. Device validation pending.

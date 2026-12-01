@@ -56,7 +56,7 @@ class DiscLibraryActivity:Activity(){
     }
     private fun closeOverlay(){overlay?.let{root.removeView(it)};overlay=null;if(::libraryView.isInitialized)libraryView.requestFocus()}
     private fun message(title:String,body:String){choose(title,listOf("info" to body,"back" to "Back")){}}
-    override fun onBackPressed(){if(overlay!=null)closeOverlay()else if(!working)finish()}
+    override fun onBackPressed(){MetroAudio.back(this);if(overlay!=null)closeOverlay()else if(!working)finish()}
     override fun dispatchKeyEvent(event:KeyEvent):Boolean{
         if(event.action==KeyEvent.ACTION_DOWN&&overlay!=null){return overlay!!.key(event.keyCode)||super.dispatchKeyEvent(event)}
         return super.dispatchKeyEvent(event)
@@ -158,12 +158,12 @@ class DiscLibraryActivity:Activity(){
         val local=coreReady()&&item!=null
         val demo=RecompDemo.available()
         val rows=listOf("disc" to ("Local Xbox 360 JIT: "+if(local)"Available" else "Unavailable / select disc"),
-            "gamepad" to ("Native AOT Grid Runner: "+if(demo)"Experimental" else "Unavailable"),
+            gamepad" to "Recomp Marketplace • existing Android ports",
             "play" to "Xbox Cloud Gaming catalog (experimental)","info" to "No commercial native game ports registered","back" to "Back")
         choose("Hybrid Gaming System",rows){i->
             when(i){
                 0->if(ExecutionPolicy.available(ExecutionPolicy.Backend.LOCAL_JIT,local,demo)&&item!=null)play(item)else showCoreStatus()
-                1->if(ExecutionPolicy.available(ExecutionPolicy.Backend.ORIGINAL_AOT_DEMO,local,demo))startActivity(Intent(this,RecompDemoActivity::class.java))else message("Native demo unavailable","ARM64 integrated release required")
+                1->startActivity(Intent(this,RecompMarketplaceActivity::class.java))
                 2->startActivity(Intent(this,CloudActivity::class.java))
                 3->executionCenter(item)
                 else->if(item!=null)showOptions(item)
@@ -522,7 +522,7 @@ class DiscLibraryActivity:Activity(){
             3->downloadCovers(true)
             4->filterMenu()
             5->executionCenter(inserted())
-            6->if(!working)finish()
+            6->if(!working){MetroAudio.back(this);finish()}
         }
     }
     override fun onCreate(state:Bundle?){
@@ -615,7 +615,7 @@ class DiscLibraryActivity:Activity(){
                 KeyEvent.KEYCODE_BUTTON_A,KeyEvent.KEYCODE_ENTER,KeyEvent.KEYCODE_DPAD_CENTER->if(e.repeatCount==0)activate()
                 KeyEvent.KEYCODE_BUTTON_X->if(e.repeatCount==0)data.getOrNull(selected)?.let{showOptions(it)}
                 KeyEvent.KEYCODE_BUTTON_Y->if(e.repeatCount==0)filterMenu()
-                KeyEvent.KEYCODE_BUTTON_B,KeyEvent.KEYCODE_BACK,KeyEvent.KEYCODE_ESCAPE->if(!working)finish()
+                KeyEvent.KEYCODE_BUTTON_B,KeyEvent.KEYCODE_BACK,KeyEvent.KEYCODE_ESCAPE->if(!working){MetroAudio.back(this@DiscLibraryActivity);finish()}
                 else->return super.onKeyDown(key,e)
             };return true
         }
@@ -628,7 +628,7 @@ class DiscLibraryActivity:Activity(){
                     y in 175f..233f&&x>=75f->{val i=((x-75)/163).toInt();if(i in labels.indices){tool=i;toolbar=true;activate()}}
                     y in 262f..576f&&x in 75f..832f->{val i=((x-75+scroll)/196).toInt();if(i in data.indices){selected=i;toolbar=false;updateScroll(true);if(android.os.SystemClock.uptimeMillis()-downAt>450)showOptions(data[i])else play(data[i])}}
                     y in 262f..576f&&x in 850f..1210f->data.getOrNull(selected)?.let{showOptions(it)}
-                    y>=640f->when{ x<200->activate();x<350->if(!working)finish();x<500->data.getOrNull(selected)?.let{showOptions(it)};x<650->filterMenu()}
+                    y>=640f->when{ x<200->activate();x<350->if(!working){MetroAudio.back(this@DiscLibraryActivity);finish()};x<500->data.getOrNull(selected)?.let{showOptions(it)};x<650->filterMenu()}
                 };invalidate()
             };return true
         }
