@@ -69,6 +69,8 @@ class DiscLibraryActivity:Activity(){
     private var filter=""
     private var activeProgress:ProgressDialog?=null
     private var pendingCover:String?=null
+    private var pendingDriverGame:String?=null
+    private val drivers by lazy{DriverStore(this)}
     private val awards by lazy{LocalAchievements(this)}
     private val covers by lazy{File(filesDir,"disc-covers").apply{mkdirs()}}
     private fun coverFile(id:String)=File(covers,id+".jpg")
@@ -136,7 +138,7 @@ class DiscLibraryActivity:Activity(){
     }
     private fun gameSettings(id:String,name:String){
         val config=getSharedPreferences("emu_settings",0)
-        choose(name+" • Settings",listOf("settings" to "Graphics and performance","gamepad" to ("Touch controls: "+if(config.getBoolean(id+".touch",true))"On" else "Off"),"speed" to ("FPS overlay: "+if(config.getBoolean(id+".fps",false))"On" else "Off"),"settings" to ("Control opacity: "+config.getInt(id+".opacity",65)+"%"),"speed" to "Last performance report","info" to "Hardware & compatibility","speed" to "Performance lab","back" to "Return to library")){i->
+        choose(name+" • Settings",listOf("settings" to "Graphics and performance","gamepad" to ("Touch controls: "+if(config.getBoolean(id+".touch",true))"On" else "Off"),"speed" to ("FPS overlay: "+if(config.getBoolean(id+".fps",false))"On" else "Off"),"settings" to ("Control opacity: "+config.getInt(id+".opacity",65)+"%"),"speed" to "Last performance report","info" to "Hardware & compatibility","speed" to "Performance lab","settings" to "Vulkan driver manager","back" to "Return to library")){i->
             when(i){
                 0->graphicsSettings(id,name)
                 1->{config.edit().putBoolean(id+".touch",!config.getBoolean(id+".touch",true)).apply();gameSettings(id,name)}
@@ -145,7 +147,51 @@ class DiscLibraryActivity:Activity(){
                 4->performanceReport(id,name)
                 5->hardwareMenu{gameSettings(id,name)}
                 6->trialMenu(id,name)
+                7->driverMenu(id,name)
             }
+        }
+    }
+    private fun driverMenu(id:String,name:String){
+        val item=discs().firstOrNull{it.optString("file")==id}?:return
+        val hw=HardwareProbe.inspect(this)
+        val installed=drivers.list()
+        val compatible=hw.profile.family==HardwarePolicy.Family.ADRENO&&hw.arm64&&hw.vulkan&&Build.VERSION.SDK_INT>=29
+        val rows=mutableListOf("play" to "Play with system driver (default)","insert" to "Import trusted AdrenoTools ZIP")
+        installed.forEach{rows.add("settings" to (it.name+" • "+it.version))}
+        rows.add("info" to if(compatible)"Adreno detected; driver compatibility not guaranteed." else "Requires detected Adreno GPU. Run a system session first.")
+        rows.add("back" to "Back")
+        choose(name+" • Vulkan drivers",rows){i->
+            when{
+                i==0->play(item)
+                i==1->choose("Import native driver",listOf("info" to "Native code runs with app permissions. Use trusted sources only.","insert" to "Choose trusted ZIP","back" to "Cancel")){j->
+                    if(j==1&&!working){pendingDriverGame=id;startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="*/*";addCategory(Intent.CATEGORY_OPENABLE)},503)}else driverMenu(id,name)
+                }
+                i in 2 until 2+installed.size->{
+                    val selected=installed[i-2]
+                    choose(selected.name,listOf("info" to ("Android API "+selected.minApi+"+ • SHA-256 "+selected.sha256.take(12)),"play" to "Test this driver once","trash" to "Remove driver","back" to "Back")){j->
+                        when(j){
+                            1->if(compatible&&Build.VERSION.SDK_INT>=selected.minApi)choose("Experimental driver",listOf("info" to "May crash or render incorrectly. Normal Play uses system driver.","play" to "Launch once","back" to "Cancel")){k->if(k==1)play(item,driverId=selected.id)else driverMenu(id,name)}else message("Driver unavailable","Adreno GPU or Android requirements not met")
+                            2->choose("Remove driver?",listOf("back" to "Keep driver","trash" to "Remove imported driver only")){k->if(k==1)drivers.remove(selected.id);driverMenu(id,name)}
+                            else->driverMenu(id,name)
+                        }
+                    }
+                }
+                i==rows.lastIndex->gameSettings(id,name)
+                else->driverMenu(id,name)
+            }
+        }
+    }
+    private fun importDriver(uri:Uri,id:String){
+        if(working)return
+        working=true;coverStatus="Validating Vulkan driver…";render()
+        io.execute{
+            val result=runCatching{contentResolver.openInputStream(uri)!!.use{drivers.importZip(it)}}
+            runOnUiThread{working=false;coverStatus="";if(!isFinishing&&!isDestroyed){
+                render()
+                val name=discs().firstOrNull{it.optString("file")==id}?.optString("name")?:return@runOnUiThread
+                Toast.makeText(this,if(result.isSuccess)"Driver imported; select it to test once." else ("Import failed: "+(result.exceptionOrNull()?.message?:"Invalid ZIP")),Toast.LENGTH_LONG).show()
+                driverMenu(id,name)
+            }}
         }
     }
     private fun trialMenu(id:String,name:String){
@@ -193,6 +239,7 @@ class DiscLibraryActivity:Activity(){
             rows.add("info" to ("Thermal status: "+report.optInt("thermalStatus",-1)+" • Samples: "+report.optInt("samples")))
             rows.add("info" to ("Core: "+report.optString("backend","Legacy report")))
             rows.add("info" to ("GPU: "+report.optString("gpu","Unknown")))
+            rows.add("info" to ("Driver requested: "+report.optString("requestedDriver","Unknown")))
             rows.add("info" to ("Profile: "+report.optString("graphicsProfile","Unknown")))
             rows.add("info" to HardwarePolicy.advice(report.optDouble("averageSampleFps"),report.optInt("samples"),report.optInt("thermalStatus",-1)))
             if(previous!=null)rows.add("speed" to ("Previous sampled FPS: "+String.format(java.util.Locale.US,"%.1f",previous.optDouble("averageSampleFps"))))
@@ -272,12 +319,12 @@ class DiscLibraryActivity:Activity(){
     }
     private val tray get()=prefs.getString("inserted","")?: ""
     private fun inserted():JSONObject?=discs().firstOrNull{it.optString("file")==tray}
-    private fun play(item:JSONObject,trialSplit:Int?=null){
+    private fun play(item:JSONObject,trialSplit:Int?=null,driverId:String?=null){
         if(working)return
         val file=File(folder,item.optString("file"))
         if(!file.isFile){Toast.makeText(this,"Disc missing",Toast.LENGTH_SHORT).show();return}
         prefs.edit().putString("inserted",file.name).apply()
-        if(coreReady())startActivity(Intent(this,NativeDiscActivity::class.java).putExtra("path",file.absolutePath).putExtra("name",item.optString("name")).apply{if(trialSplit!=null)putExtra("trialSplit",trialSplit)})
+        if(coreReady())startActivity(Intent(this,NativeDiscActivity::class.java).putExtra("path",file.absolutePath).putExtra("name",item.optString("name")).apply{if(trialSplit!=null)putExtra("trialSplit",trialSplit);if(driverId!=null)putExtra("driverId",driverId)})
         else showCoreStatus()
         render()
     }
@@ -417,6 +464,7 @@ class DiscLibraryActivity:Activity(){
     override fun onActivityResult(request:Int,result:Int,data:Intent?){
         super.onActivityResult(request,result,data);val uri=data?.data?:return
         if(result!=RESULT_OK||working)return
+        if(request==503){val id=pendingDriverGame?:return;pendingDriverGame=null;importDriver(uri,id);return}
         if(request==502){val id=pendingCover?:return;pendingCover=null;importCover(uri,id);return}
         if(request!=501)return
         val name=contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use{if(it.moveToFirst())it.getString(0)else null}?: "disc"

@@ -40,9 +40,14 @@ class GameGraphics(private val prefs:SharedPreferences,private val id:String){
     }
     fun displayName()=when(display){0->"640 x 480";16->"1920 x 1080";else->"1280 x 720"}
     fun fpsName()=if(fps==0)"Unlimited" else "$fps FPS"
-    fun writeSession(base:File,dest:File,device:HardwarePolicy.Profile?=null,trialSplit:Int?=null){
+    fun writeSession(base:File,dest:File,device:HardwarePolicy.Profile?=null,trialSplit:Int?=null,driverPath:String?=null){
         val overrides=linkedMapOf<String,String>()
         fun add(section:String,key:String,value:Any){overrides["$section.$key"]=value.toString()}
+        // Normal launches explicitly use the system loader; never persist an experimental driver.
+        val driver=driverPath.orEmpty()
+        require(driver.none{it=='"'||it=='\\'||it.isISOControl()}){"Invalid driver path"}
+        add("Vulkan","vulkan_lib_path","\""+driver+"\"")
+        add("Vulkan","adrenotools_force_max_clocks",false)
         // Auto is conservative, and explicitly stored settings always take precedence.
         if(profile=="Auto"&&device?.threads!=null){
             add("GPU","draw_resolution_scale_x",1);add("GPU","draw_resolution_scale_y",1)

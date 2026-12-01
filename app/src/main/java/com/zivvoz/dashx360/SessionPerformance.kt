@@ -24,11 +24,13 @@ class SessionPerformance(private val context:Context,id:String){
     private var graphicsProfile="Unknown"
     private var trialSplit:Int?=null
     private var baselineHash="Unknown"
+    private var requestedDriver="System"
+    private var driverHash="system"
     private var warmupSamples=0
     private val backend=if(context.packageName.endsWith(".corelab"))"Xendroid+ lab" else "XenDroid"
     private val started=System.currentTimeMillis()
-    fun configure(gpuName:String,config:File,device:HardwareProbe.Device,profile:String,trial:Int?=null,baseline:String="Unknown"){
-        hardware=device.json();graphicsProfile=profile;trialSplit=trial;baselineHash=baseline
+    fun configure(gpuName:String,config:File,device:HardwareProbe.Device,profile:String,trial:Int?=null,baseline:String="Unknown",driver:String="System",driverSha:String="system"){
+        hardware=device.json();graphicsProfile=profile;trialSplit=trial;baselineHash=baseline;requestedDriver=driver;driverHash=driverSha
         gpu=gpuName.take(160)
         configHash=runCatching{
             MessageDigest.getInstance("SHA-256").digest(config.readBytes()).joinToString(""){"%02x".format(it)}
@@ -59,7 +61,7 @@ class SessionPerformance(private val context:Context,id:String){
                 .put("time",System.currentTimeMillis()).put("started",started)
                 .put("backend",backend).put("version",version).put("gpu",gpu).put("device",Build.MANUFACTURER+" "+Build.MODEL)
                 .put("androidApi",Build.VERSION.SDK_INT).put("hardware",hardware?:JSONObject.NULL).put("graphicsProfile",graphicsProfile).put("configSha256",configHash).put("fpsMethod","native sliding-window average sampled once per second")
-                .put("trialSplit",trialSplit?:JSONObject.NULL).put("baselineSha256",baselineHash).put("warmupSamples",warmupSamples)
+                .put("trialSplit",trialSplit?:JSONObject.NULL).put("baselineSha256",baselineHash).put("warmupSamples",warmupSamples).put("requestedDriver",requestedDriver).put("requestedDriverSha256",driverHash)
             write(file,data.toString())
         }
     }

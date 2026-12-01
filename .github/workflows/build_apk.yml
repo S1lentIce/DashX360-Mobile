@@ -107,6 +107,8 @@ jobs:
           set -euo pipefail
           for apk in app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*-unsigned.apk; do
             unzip -l "$apk" | grep 'lib/arm64-v8a/libe.so'
+            unzip -l "$apk" | grep 'lib/arm64-v8a/libhook_impl.so'
+            unzip -l "$apk" | grep 'lib/arm64-v8a/libmain_hook.so'
             unzip -l "$apk" | grep 'assets/config/default_config.toml'
           done
       - uses: actions/upload-artifact@v4
