@@ -1,0 +1,65 @@
+name: Licensed Avatar Studio lab
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  licensed:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - uses: android-actions/setup-android@v3
+      - name: Prepare licensed package
+        env:
+          SONA_KEY: ${{ secrets.SONA_APP_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$SONA_KEY" ]]; then echo "::error::Set the repository Actions secret SONA_APP_KEY from your own 360sona app."; exit 1; fi
+          sdk="$RUNNER_TEMP/sona-sdk.zip"
+          trap 'rm -f "$sdk"' EXIT
+          curl --fail --silent --show-error --proto '=https' --max-time 120 --max-filesize 33554432 -H "Authorization: Bearer $SONA_KEY" "https://360sona.com/sona/v1/apps/dashx360-mobile/sdk?platform=android&catalogue=1" -o "$sdk"
+          python3 tools/install_sona_sdk.py "$sdk" --authenticated-download
+      - name: Retrieve pinned tested core artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p app/libs app/src/main/jniLibs/arm64-v8a app/src/main/assets/licenses
+          gh run download 46801383010 -R S1lentIce/DashX360-Mobile -n xendroid-native-aar -D app/libs
+          cp app/libs/libdash_recomp_test.so app/src/main/jniLibs/arm64-v8a/
+          cp app/libs/Xenia-LICENSE.txt app/src/main/assets/licenses/
+          unzip -l app/libs/xendroid-core.aar | grep 'jni/arm64-v8a/libe.so'
+      - name: Prepare dashboard and Android SDK
+        run: |
+          git init "$RUNNER_TEMP/dashx360-upstream"
+          git -C "$RUNNER_TEMP/dashx360-upstream" fetch --depth=1 https://github.com/ZivvoZ/dashx360.git 7d92705cf2131e6159120cfa5ae10736ddfabf68
+          git -C "$RUNNER_TEMP/dashx360-upstream" checkout --detach FETCH_HEAD
+          python3 tools/import_upstream.py "$RUNNER_TEMP/dashx360-upstream" app/src/main/assets/upstream/metro.json
+          sdkmanager "platforms;android-35" "ndk;29.0.14206865" "cmake;3.30.3"
+      - name: Build licensed test APK
+        run: |
+          gradle :app:assembleDebug -PdashSona=true --no-daemon --stacktrace
+          python3 - <<'PY'
+          import glob,zipfile
+          p=glob.glob("app/build/outputs/apk/debug/*.apk")
+          assert len(p)==1,p
+          with zipfile.ZipFile(p[0]) as z:
+              names=set(z.namelist())
+              assert {"lib/arm64-v8a/libsona.so","lib/arm64-v8a/libdashsona.so","lib/arm64-v8a/libe.so","assets/sona/sona-licence.json","assets/sona/sona-catalogue.bin"}<=names
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DashX360-licensed-avatar-lab
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7

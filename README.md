@@ -121,3 +121,6 @@ Adds an optional C++/JNI GLES renderer integration for the owner's 360sona Andro
 
 ## v0.9.9 — Brand icon and build resilience
 Uses the owner-supplied central DashX360 emblem (no wordmark), cropped to 192x192 WebP, as the launcher and round icon, with Android adaptive masking. Adds Gradle dependency caching to native CI and bounded retries for transient HTTP 429/502/503/504 and network errors. Ordinary compilation errors still fail. The licensed 360sona SDK remains excluded from standard releases; no emulator or save changes.
+
+## v0.9.10 — 1.0 release candidate
+Fixes the optional GLB gallery's empty/error state, adds explicit format validation and preserves prior model files on invalid import. Licensed Studio uses Android HTTPS for the SDK's native check and asset gate, expands stock face and colour controls, and opens directly on a licensed build. Adds a manual owner-authorized SDK build workflow; ordinary releases still do not contain the private SDK. Not a stable 1.0 release: real device tests, authorized Xbox services, full avatar/account synchronization and signing migration remain open.

@@ -20,14 +20,14 @@ class AvatarActivity:Activity(){
     override fun onCreate(state:Bundle?){
         super.onCreate(state);window.decorView.systemUiVisibility=5894
         root=FrameLayout(this).apply{setBackgroundColor(0xff41494b.toInt())};setContentView(root)
-        menu()
+        if(SonaStudioActivity.available()){startActivity(Intent(this,SonaStudioActivity::class.java));finish()}else menu()
     }
     private fun menu(){
         subPage=false
         web?.let{(it.parent as? ViewGroup)?.removeView(it);if(!rendererGone)it.destroy()};web=null;rendererGone=false
         root.removeAllViews()
-        val v=MetroOverlay(this,"Avatar Studio • 360sona",listOf("play" to if(SonaStudioActivity.available())"Classic Avatar Studio • native" else "Classic Avatar Studio • SDK build required",
-            "play" to "Native 3D avatar gallery (GLB)",
+        val v=MetroOverlay(this,"Avatar Studio • 360sona",listOf("play" to if(SonaStudioActivity.available())"Classic Avatar Studio • native" else "Classic Avatar Studio • licensed build not installed",
+            "play" to "Advanced: import your own GLB (not SDK ZIP)",
             "play" to "Open 3D editor in supported browser",
             "play" to "Experimental in-app editor",
             "info" to "Native avatar SDK: developer setup",
@@ -37,9 +37,10 @@ class AvatarActivity:Activity(){
     private fun setup(){
         subPage=true
         root.removeAllViews()
-        val v=MetroOverlay(this,"Native Avatar SDK",listOf("info" to "Owner SDK registered; install local SDK and build with -PdashSona=true",
+        val v=MetroOverlay(this,"Native Avatar SDK",listOf("info" to "Licensed build not included in this APK. Do not import the SDK ZIP as a GLB.",
+            "play" to "Build licensed Android edition",
             "play" to "Open 360sona developer portal","info" to "Read SDK installation instructions","back" to "Back"),{i->
-            when(i){1->open("https://360sona.com/devs");2->open("https://360sona.com/devs/docs/install");3->menu()}
+            when(i){1->open("https://github.com/S1lentIce/DashX360-Mobile/blob/main/docs/SONA-SDK.md");2->open("https://360sona.com/devs");3->open("https://360sona.com/devs/docs/install");4->menu()}
         },{menu()});root.addView(v,FrameLayout.LayoutParams(-1,-1));v.requestFocus()
     }
     private fun help(){

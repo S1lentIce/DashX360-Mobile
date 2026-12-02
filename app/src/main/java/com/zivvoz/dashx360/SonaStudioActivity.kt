@@ -58,9 +58,10 @@ class SonaStudioActivity:Activity(){
         fun button(label:String,run:()->Unit){
             panel.addView(Button(this).apply{text=label;isAllCaps=false;setTextColor(Color.WHITE);backgroundTintList=android.content.res.ColorStateList.valueOf(0xff107c10.toInt());setOnClickListener{run()}},LinearLayout.LayoutParams(-1,-2))
         }
-        listOf("Casual","Smart","Sporty","Random look","Shirt","Trousers","Shoes","Hair","Headwear","Glasses").forEachIndexed{i,name->button(name){if(!paused)gl.queueEvent{if(handle!=0L)say(SonaBridge.edit(handle,i))}}}
+        listOf("Casual","Smart","Sporty","Random look","Shirt","Trousers","Shoes","Hair","Headwear","Glasses","Eyes","Eyebrows","Mouth","Facial hair","Chin","Nose","Ears","New male avatar","New female avatar","Skin tone","Hair colour","Eye colour").forEachIndexed{i,name->button(name){if(!paused)gl.queueEvent{if(handle!=0L)say(SonaBridge.edit(handle,i))}}}
         button("Save avatar"){saveAvatar()}
         button("Reset camera"){yaw=0f;zoom=1f}
+        button("Reload Studio"){recreate()}
         button("Back"){MetroAudio.back(this);finish()}
         content.addView(scroll,LinearLayout.LayoutParams(0,-1,1f))
         gl=GLSurfaceView(this).apply{
