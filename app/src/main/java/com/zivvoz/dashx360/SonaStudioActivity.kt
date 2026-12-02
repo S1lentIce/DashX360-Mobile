@@ -60,6 +60,7 @@ class SonaStudioActivity:Activity(){
         }
         listOf("Casual","Smart","Sporty","Random look","Shirt","Trousers","Shoes","Hair","Headwear","Glasses","Eyes","Eyebrows","Mouth","Facial hair","Chin","Nose","Ears","New male avatar","New female avatar","Skin tone","Hair colour","Eye colour").forEachIndexed{i,name->button(name){if(!paused)gl.queueEvent{if(handle!=0L)say(SonaBridge.edit(handle,i))}}}
         button("Save avatar"){saveAvatar()}
+        button("My 360sona account"){startActivityForResult(Intent(this,SonaAccountActivity::class.java),701)}
         button("Reset camera"){yaw=0f;zoom=1f}
         button("Reload Studio"){recreate()}
         button("Back"){MetroAudio.back(this);finish()}
@@ -116,6 +117,7 @@ class SonaStudioActivity:Activity(){
             catch(e:Exception){stream?.let{appearance.failWrite(it)};say("Could not save avatar")}
         }
     }
+    override fun onActivityResult(request:Int,result:Int,data:Intent?){super.onActivityResult(request,result,data);if(request==701&&result==RESULT_OK)recreate()}
     override fun onResume(){super.onResume();paused=false;if(::gl.isInitialized)gl.onResume()}
     override fun onPause(){
         paused=true

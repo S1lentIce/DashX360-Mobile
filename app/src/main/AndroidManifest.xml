@@ -44,6 +44,14 @@
         <activity android:name=".TutorialActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
         <activity android:name=".RecompMarketplaceActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
         <activity android:name=".NativeAvatarActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
+        <activity android:name=".SonaAccountActivity" android:exported="true" android:launchMode="singleTop" android:screenOrientation="sensorLandscape">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="dashx360" android:host="linked" />
+            </intent-filter>
+        </activity>
         <activity android:name=".SonaStudioActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
         <activity android:name=".AvatarActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
         <activity android:name=".CloudActivity" android:exported="false" android:screenOrientation="sensorLandscape" />

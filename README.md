@@ -124,3 +124,5 @@ Uses the owner-supplied central DashX360 emblem (no wordmark), cropped to 192x19
 
 ## v0.9.10 — 1.0 release candidate
 Fixes the optional GLB gallery's empty/error state, adds explicit format validation and preserves prior model files on invalid import. Licensed Studio uses Android HTTPS for the SDK's native check and asset gate, expands stock face and colour controls, and opens directly on a licensed build. Adds a manual owner-authorized SDK build workflow; ordinary releases still do not contain the private SDK. Not a stable 1.0 release: real device tests, authorized Xbox services, full avatar/account synchronization and signing migration remain open.
+
+Read-only 360sona sign-in now uses the registered deep link and PKCE, lists saved avatar slots, and imports a selected local manifest with consent. Full Xbox Live and online write access are not included. See docs/SONA-SDK.md.

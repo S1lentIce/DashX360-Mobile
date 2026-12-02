@@ -30,8 +30,9 @@ class AvatarActivity:Activity(){
             "play" to "Advanced: import your own GLB (not SDK ZIP)",
             "play" to "Open 3D editor in supported browser",
             "play" to "Experimental in-app editor",
+            "play" to "Connect 360sona account",
             "info" to "Native avatar SDK: developer setup",
-            "info" to "Connection or mobile editor help","back" to "Back"),{i->when(i){0->if(SonaStudioActivity.available())startActivity(Intent(this,SonaStudioActivity::class.java))else setup();1->startActivity(Intent(this,NativeAvatarActivity::class.java));2->browser();3->editor();4->setup();5->help();6->finish()}},{finish()})
+            "info" to "Connection or mobile editor help","back" to "Back"),{i->when(i){0->if(SonaStudioActivity.available())startActivity(Intent(this,SonaStudioActivity::class.java))else setup();1->startActivity(Intent(this,NativeAvatarActivity::class.java));2->browser();3->editor();4->startActivity(Intent(this,SonaAccountActivity::class.java));5->setup();6->help();7->finish()}},{finish()})
         root.addView(v,FrameLayout.LayoutParams(-1,-1));v.requestFocus()
     }
     private fun setup(){
