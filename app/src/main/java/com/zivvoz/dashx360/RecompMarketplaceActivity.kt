@@ -18,6 +18,7 @@ class RecompMarketplaceActivity:Activity(){
     private val io=Executors.newSingleThreadExecutor()
     private val prefs by lazy{getSharedPreferences("recomp_market",0)}
     private var downloading=false
+    private var downloadProgress=0
     @Volatile private var cancelled=false
     private var view:MarketView?=null
     private val artworkIo=Executors.newSingleThreadExecutor()
@@ -155,8 +156,9 @@ class RecompMarketplaceActivity:Activity(){
     private fun download(e:RecompCatalog.Entry){
         if(downloading)return
         if(!Build.SUPPORTED_ABIS.contains("arm64-v8a")||Build.VERSION.SDK_INT<e.minApi){notice(e,"Android ARM64 / API "+e.minApi+" required");return}
-        downloading=true;cancelled=false
-        panel(e.title,listOf("info" to "Downloading and verifying SHA-256…","back" to "Cancel"),{cancelled=true}){i->if(i==1)cancelled=true}
+        downloading=true;cancelled=false;downloadProgress=0
+        fun progress(pct:Int){panel(e.title,listOf("info" to ("Downloading APK • "+pct+"%"),"info" to "Checking publisher SHA-256 before installation","back" to "Cancel"),{cancelled=true}){i->if(i==2)cancelled=true}}
+        progress(0)
         io.execute{
             val dir=File(cacheDir,"recomp-downloads/"+e.repo.replace("/","_")+"/"+e.tag).apply{mkdirs()};val target=File(dir,e.apk);val tmp=File(dir,e.apk+".tmp")
             val result=runCatching{
@@ -170,6 +172,7 @@ class RecompMarketplaceActivity:Activity(){
                     c.inputStream.use{input->tmp.outputStream().use{out->val b=ByteArray(65536);while(true){
                         if(cancelled||Thread.currentThread().isInterrupted)error("Cancelled")
                         val n=input.read(b);if(n<0)break;count+=n;require(count<=e.bytes){"Unexpected APK size"};digest.update(b,0,n);out.write(b,0,n)
+                        val pct=(count*100/e.bytes).toInt();if(pct>=downloadProgress+5){downloadProgress=pct;runOnUiThread{if(downloading&&!isFinishing&&!isDestroyed&&!cancelled)progress(pct)}}
                     }}}
                     require(count==e.bytes&&digest.digest().joinToString(""){"%02x".format(it)}==e.sha){"Release SHA-256 mismatch"}
                     require(tmp.renameTo(target)){"Unable to store APK"}

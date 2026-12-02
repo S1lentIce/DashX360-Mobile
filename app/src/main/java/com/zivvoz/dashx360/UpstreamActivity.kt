@@ -40,10 +40,12 @@ class UpstreamActivity : Activity() {
     private var bootEnd:(()->Unit)?=null
     private var startupHandler=android.os.Handler(android.os.Looper.getMainLooper())
     private var dashboardForeground=false
+    private var tutorialRequested=false
     private val entryUpdate=object:Runnable{
         override fun run(){
             if(!dashboardForeground||isFinishing||isDestroyed||recoveryMode||!::scene.isInitialized)return
             if(bootVideo!=null){startupHandler.postDelayed(this,500);return}
+            if(!prefs.getBoolean("tutorial_seen_v1",false)&&!tutorialRequested){tutorialRequested=true;startActivity(Intent(this@UpstreamActivity,TutorialActivity::class.java));return}
             updater.setForeground(true)
             runCatching{updater.check(false)}.onFailure{reportFailure("update check",it)}
         }
@@ -88,8 +90,9 @@ class UpstreamActivity : Activity() {
     private fun cloud(){startActivity(Intent(this,CloudActivity::class.java))}
     private fun marketplace(){startActivity(Intent(this,RecompMarketplaceActivity::class.java))}
     private fun avatars(){startActivity(Intent(this,AvatarActivity::class.java))}
+    private fun account(){startActivity(Intent(this,XboxAccountActivity::class.java))}
     private fun xboxNetwork(){scene.openMenu("Xbox Live","official Xbox network / local dashboard",listOf(
-        item("Sign in / Xbox account","Open the official Xbox account website; no password captured by DashX360.",{"External"}){external{openUrl("https://www.xbox.com/pt-BR/")}},
+        item("Connect Xbox account","Authorize your registered Microsoft app. XSTS/title access remains separate.",{if(XboxSession.authenticated())"Authorized" else "Not connected"}){external{account()}},
         item("Xbox Cloud Gaming","Sign in through the official cloud site."){external{cloud()}},
         item("Xbox profile","Open official Xbox profile in browser."){external{openUrl("https://account.xbox.com/")}},
         item("Local friends","Offline contacts, not Xbox Live presence."){friends()},
@@ -132,6 +135,7 @@ class UpstreamActivity : Activity() {
     }
     private fun consoleSettings(){
         scene.openMenu("Console Settings","system settings",listOf(
+            item("Getting started","Replay the first-run touch and controller tutorial."){external{startActivity(Intent(this,TutorialActivity::class.java))}},
             item("Display","Screen framing and full-screen mode.",{if(prefs.getBoolean("full",true))"Full screen" else "16:9"}){displayMenu()},
             item("Themes","Choose the original dashboard or another color scheme."){themeMenu()},
             item("Audio","Enable original dashboard navigation and selection sounds.",{if(prefs.getBoolean("sounds",true))"On" else "Off"}){prefs.edit().putBoolean("sounds",!prefs.getBoolean("sounds",true)).apply();scene.invalidate()},
@@ -151,7 +155,11 @@ class UpstreamActivity : Activity() {
     }
     private fun findApp(vararg terms:String){
         val list=installed().filter{a->terms.any{a.name.contains(it,true)||a.pkg.contains(it,true)}}
-        if(list.isEmpty()){Toast.makeText(this,"No matching installed app",Toast.LENGTH_SHORT).show();return}
+        if(list.isEmpty()){
+            val query=terms.firstOrNull().orEmpty()
+            scene.openMenu("Find app","No matching installed application",listOf(item("Search Play Store","Find a compatible app in the official store."){external{openUrl("https://play.google.com/store/search?c=apps&q="+Uri.encode(query))}},item("My Apps","Browse installed applications."){external{library("apps")}},item("Back","Return to dashboard."){scene.backMenu()}))
+            return
+        }
         if(list.size==1)launch(list[0].pkg)else scene.openLibrary("apps",list)
     }
     private var pendingCover:String?=null
@@ -252,7 +260,7 @@ class UpstreamActivity : Activity() {
                 else Toast.makeText(this,"Safe startup: optional boot media skipped",Toast.LENGTH_LONG).show()
             },400)
 
-            if(!File(artwork,"Boot/Boot Screen.mp4").isFile&&!recoveryMode)scene.postDelayed({if(!isFinishing&&!isDestroyed)artworkDialog()},2300)
+            // Original media is opt-in in Settings; do not overlap first-run tutorial.
         }catch(e:Exception){showRecovery("dashboard initialization",e)}
     }
     override fun onDestroy(){startupHandler.removeCallbacksAndMessages(null);runCatching{updater.close()};runCatching{bootVideo?.stopPlayback()};runCatching{pool?.release()};pool=null;runCatching{sound?.release()};sound=null;io.shutdownNow();super.onDestroy()}
@@ -498,32 +506,35 @@ class UpstreamActivity : Activity() {
     }
     private fun action(id:String){
         playSound("10. Select A.mp3")
+        val key=id.lowercase(java.util.Locale.ROOT)
         when {
-            id=="home.pins"->library("pins")
-            id=="home.recent"->library("recent")
-            id=="home.open-tray"->startActivity(Intent(this,DiscLibraryActivity::class.java).putExtra("tray",true))
-            id=="games.mygames" || id.contains("OpenMyGames")->library("games")
-            id=="apps.myapps" || id.contains("OpenMyApps")->library("apps")
-            id.contains("Profile",true)->profile()
-            id.contains("Search",true)->search()
-            id.contains("Theme",true)->themeMenu()
-            id.contains("Settings",true)->consoleSettings()
-            id.contains("Friends",true)->friends()
-            id.contains("Sign",true)->xboxNetwork()
-            id.contains("Shutdown",true)->finish()
-            id=="games.marketplace"->marketplace()
-            id=="apps.browse"->openUrl("https://play.google.com/store/apps")
-            id.contains("youtube")->findApp("youtube")
-            id.contains("netflix")->findApp("netflix")
-            id.contains("hbogo")->findApp("max","hbo")
-            id.contains("hulu")->findApp("hulu")
-            id.contains("espn")||id.contains("sports")->findApp("espn")
-            id.startsWith("music.")->if(id=="music.search")search()else findApp("music","spotify","audio")
-            id.startsWith("video.")->if(id=="video.recent")library("recent")else findApp("youtube","netflix","video","vlc","max")
-            id.contains("minecraft")->findApp("minecraft")
-            id.contains("halo")||id.contains("forza")||id.contains("blackops")->gamingHub()
-            id.startsWith("home.") -> findApp("video","music","youtube")
-            else->Toast.makeText(this,"Original action not yet ported",Toast.LENGTH_SHORT).show()
+            key=="home.pins"->library("pins")
+            key=="home.recent"||key=="music.recent"||key=="video.recent"->library("recent")
+            key=="home.open-tray"->startActivity(Intent(this,DiscLibraryActivity::class.java).putExtra("tray",true))
+            key=="games.mygames"||key.contains("openmygames")->library("games")
+            key=="apps.myapps"||key.contains("openmyapps")->library("apps")
+            key.contains("profile")->profile()
+            key.contains("search")->search()
+            key.contains("theme")->themeMenu()
+            key.contains("settings")->consoleSettings()
+            key.contains("friends")->friends()
+            key.contains("sign")->xboxNetwork()
+            key.contains("shutdown")->finish()
+            key=="games.marketplace"->marketplace()
+            key=="apps.browse"->openUrl("https://play.google.com/store/apps")
+            key=="video.marketplace"->openUrl("https://play.google.com/store/movies")
+            key=="music.marketplace"->openUrl("https://play.google.com/store/search?c=apps&q=music")
+            key=="home.kinect"->scene.openMenu("Kinect","Not supported by Android hardware",listOf(item("Xbox 360 games","Browse your disc library."){external{emulator()}},item("Back","Return."){scene.backMenu()}))
+            key.contains("youtube")->findApp("youtube")
+            key.contains("netflix")->findApp("netflix")
+            key.contains("hbogo")->findApp("max","hbo")
+            key.contains("hulu")->findApp("hulu")
+            key.contains("espn")||key.contains("sports")->findApp("espn")
+            key.startsWith("music.")||key=="home.maroon5"->findApp("music","spotify","audio")
+            key.startsWith("video.")||key=="home.dexter"->findApp("youtube","netflix","video","vlc","max")
+            key.contains("minecraft")->findApp("minecraft")
+            key.contains("halo")||key.contains("forza")||key.contains("blackops")->gamingHub()
+            else->scene.openMenu("Dashboard content","Original service may be unavailable",listOf(item("Xbox Gaming","Browse supported gaming services."){external{gamingHub()}},item("My Apps","Browse your Android apps."){external{library("apps")}},item("Back","Return."){scene.backMenu()}))
         }
     }
 
@@ -682,12 +693,24 @@ class UpstreamActivity : Activity() {
             playerFooter(c)
         }
         private var menuDownY=0f
+        private var menuMoved=false
+        private var gestureMoved=false
+        private var gestureValid=false
+        private val footerTargets=mutableListOf<Pair<String,RectF>>()
         private fun menuTouch(e:MotionEvent,x:Float,y:Float):Boolean{
             val m=menus.lastOrNull()?:return false
-            if(e.action==MotionEvent.ACTION_DOWN){menuDownY=y;return true}
-            if(e.action==MotionEvent.ACTION_UP){
+            if(e.actionMasked==MotionEvent.ACTION_DOWN){menuDownY=y;menuMoved=false;gestureValid=true;return true}
+            if(e.actionMasked==MotionEvent.ACTION_CANCEL){gestureValid=false;return true}
+            if(e.actionMasked==MotionEvent.ACTION_MOVE&&m.kind=="standard"&&gestureValid){
+                val step=((menuDownY-y)/52f).toInt()
+                if(step!=0){menuMove(step);menuDownY-=step*52f;menuMoved=true};return true
+            }
+            if(e.actionMasked==MotionEvent.ACTION_UP&&gestureValid){
+                gestureValid=false
+                if(menuMoved)return true
+                if(touchFooter(x,y))return true
                 if(m.kind!="standard"){
-                    if(y>=640f){if(x<248f)menuSelect()else backMenu();return true}
+                    if(y>=640f)return true
                     if(m.kind=="profile"){
                         if(x in 200f..640f&&y in 109f..635f){val i=((y-109f)/60f).toInt();if(i in m.entries.indices){m.selected=i;menuSelect()}}
                         else if((x in 668f..742f&&y in 169f..243f)||(x in 616f..664f&&y in 42f..90f))startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="image/*";addCategory(Intent.CATEGORY_OPENABLE)},362)
@@ -696,7 +719,7 @@ class UpstreamActivity : Activity() {
                     return true
                 }
                 if(abs(y-menuDownY)>45f){menuMove(((menuDownY-y)/60f).toInt().let{if(it==0)if(y<menuDownY)1 else -1 else it});return true}
-                if(y>=635f){if(x<290f)menuSelect()else backMenu();return true}
+                if(y>=635f)return true
                 if(x in 172f..724f&&y in 181f..601f){
                     val start=(m.selected-3).coerceAtLeast(0).coerceAtMost((m.entries.size-7).coerceAtLeast(0))
                     val i=start+((y-181f)/60f).toInt()
@@ -829,7 +852,19 @@ class UpstreamActivity : Activity() {
             if(libItems.isEmpty())text(c,"No selected items",80f,360f,28f)
             footer(c,listOf(Triple("A","Launch",0xFF6CB344.toInt()),Triple("B","Back",0xFFD73A3A.toInt()),Triple("X","Change cover",0xFF277DB8.toInt()),Triple("Y","Filters / pins",0xFFE0C33C.toInt())),75f,677f)
         }
-        private fun footer(c:Canvas,items:List<Triple<String,String,Int>>,left:Float,y:Float){var x=left;for((key,label,color) in items){paint.color=color;c.drawCircle(x+9,y-6,9f,paint);text(c,key,x+5,y-2,12f);text(c,label,x+24,y,15f);x+=32+paint.measureText(label)+22}}
+        private fun footer(c:Canvas,items:List<Triple<String,String,Int>>,left:Float,y:Float){
+            footerTargets.clear();var x=left
+            for((key,label,color) in items){
+                paint.color=color;c.drawCircle(x+9,y-6,9f,paint);text(c,key,x+5,y-2,12f);text(c,label,x+24,y,15f)
+                val next=x+32+paint.measureText(label)+22
+                footerTargets.add(key to RectF(x-8,y-35,next-8,y+24));x=next
+            }
+        }
+        private fun touchFooter(x:Float,y:Float):Boolean{
+            val key=footerTargets.firstOrNull{it.second.contains(x,y)}?.first?:return false
+            val code=when(key){"A"->KeyEvent.KEYCODE_BUTTON_A;"B"->KeyEvent.KEYCODE_BUTTON_B;"X"->KeyEvent.KEYCODE_BUTTON_X;"Y"->KeyEvent.KEYCODE_BUTTON_Y;"L"->KeyEvent.KEYCODE_BUTTON_L1;"R"->KeyEvent.KEYCODE_BUTTON_R1;else->return false}
+            return onKeyDown(code,KeyEvent(KeyEvent.ACTION_DOWN,code))
+        }
         private fun filterLibrary(){
             openMenu("Show Me","library",listOf(
                 item("My Games","Browse manually selected games."){external{library("games")}},
@@ -931,6 +966,7 @@ class UpstreamActivity : Activity() {
             if(full)c.drawRect(0f,0f,width.toFloat(),height.toFloat(),paint)else{c.drawColor(Color.BLACK);c.drawRect(ox,oy,ox+1280*scale,oy+720*scale,paint)}
             paint.shader=null
             c.save();c.translate(ox,oy);c.scale(scale,scale)
+            footerTargets.clear()
             if(loadingAt!=0L){
                 val elapsed=SystemClock.uptimeMillis()-loadingAt
                 if(elapsed<1310){
@@ -1067,20 +1103,40 @@ class UpstreamActivity : Activity() {
         override fun onTouchEvent(e:MotionEvent):Boolean{
             val x=(e.x-ox)/scale;val y=(e.y-oy)/scale
             if(menuVisible)return menuTouch(e,x,y)
-            if(guideOpen){if(e.action==MotionEvent.ACTION_UP){when{y in 204f..519f && x in 314f..420f->guideMove(-1,0);y in 204f..519f && x in 910f..1008f->guideMove(1,0);y in 204f..519f&&x in 420f..910f->{val i=((y-204f)/42f).toInt();guideMenus[guideTab].getOrNull(i)?.let{guideAction(it.second)}};else->hideGuide()}};return true}
-            if(e.action==MotionEvent.ACTION_DOWN){downX=x;downY=y;libStartScroll=libScroll;scrollAnim?.cancel();if(libMode==null&&outgoingTab>=0){animation?.cancel();outgoingTab=-1;tabProgress=1f};return true}
+            if(guideOpen){
+                if(e.actionMasked==MotionEvent.ACTION_DOWN){downX=x;downY=y;gestureValid=true;return true}
+                if(e.actionMasked==MotionEvent.ACTION_CANCEL){gestureValid=false;return true}
+                if(e.actionMasked==MotionEvent.ACTION_UP&&gestureValid){
+                    gestureValid=false
+                    if(abs(x-downX)>70f){guideMove(if(x<downX)1 else -1,0);return true}
+                    if(touchFooter(x,y))return true
+                    when{y in 204f..519f&&x in 314f..420f->guideMove(-1,0)
+                        y in 204f..519f&&x in 910f..1008f->guideMove(1,0)
+                        y in 204f..519f&&x in 420f..910f->{val i=((y-204f)/42f).toInt();guideMenus[guideTab].getOrNull(i)?.let{guideRow=i;guideAction(it.second)}}
+                        x<314f||x>1008f||y<146f||y>600f->hideGuide()}
+                };return true
+            }
+            if(e.actionMasked==MotionEvent.ACTION_DOWN){gestureValid=true;gestureMoved=false;downX=x;downY=y;libStartScroll=libScroll;scrollAnim?.cancel();if(libMode==null&&outgoingTab>=0){animation?.cancel();outgoingTab=-1;tabProgress=1f};return true}
             if(libMode!=null){
-                if(e.action==MotionEvent.ACTION_MOVE){libScroll=(libStartScroll+downX-x).coerceIn(0f,maxOf(0f,libItems.size*196f-1120f));invalidate();return true}
-                if(e.action==MotionEvent.ACTION_UP){
-                    if(abs(x-downX)>20)return true
+                if(e.actionMasked==MotionEvent.ACTION_CANCEL){gestureValid=false;return true}
+                if(e.actionMasked==MotionEvent.ACTION_MOVE&&gestureValid){
+                    if(abs(x-downX)>24f)gestureMoved=true
+                    if(gestureMoved&&downY in 145f..570f){libScroll=(libStartScroll+downX-x).coerceIn(0f,maxOf(0f,libItems.size*196f-1120f));invalidate()}
+                    return true
+                }
+                if(e.actionMasked==MotionEvent.ACTION_UP&&gestureValid){
+                    gestureValid=false
+                    if(gestureMoved||abs(x-downX)>24f){if(libItems.isNotEmpty()){libSelected=((libScroll+392f)/196f).toInt().coerceIn(0,libItems.lastIndex);invalidate()};return true}
+                    if(touchFooter(x,y))return true
                     if(y<135){filterLibrary();return true}
-                    if(y>630){when{ x<170->libItems.getOrNull(libSelected)?.let{launch(it.pkg)};x<265->closeLibrary();x<430->libItems.getOrNull(libSelected)?.takeUnless{it.pkg.startsWith("dash:")}?.let{chooseCover(it.pkg)};else->filterLibrary()};return true}
-                    for(i in libItems.indices){if(libraryRect(i).contains(x,y)){if(i==libSelected)launch(libItems[i].pkg)else{libSelected=i;animateFocus()};return true}}
+                    if(y>630)return true
+                    for(i in libItems.indices){if(libraryRect(i).contains(x,y)){libSelected=i;animateFocus();launch(libItems[i].pkg);return true}}
                 };return true
             }
             if(e.action==MotionEvent.ACTION_MOVE && abs(x-downX)>22 && abs(x-downX)>abs(y-downY)){previewDrag(x-downX);return true}
-            if(e.action==MotionEvent.ACTION_CANCEL){swipe=false;animateSlide(slide);return true}
-            if(e.action==MotionEvent.ACTION_UP){
+            if(e.action==MotionEvent.ACTION_CANCEL){gestureValid=false;swipe=false;animateSlide(slide);return true}
+            if(e.action==MotionEvent.ACTION_UP&&gestureValid){
+                gestureValid=false
                 if(swipe||abs(x-downX)>120){val d=if(x<downX)1 else -1;val target=tab+d;val initial=abs(slide)/pageStride;swipe=false;val old=slide;slide=0f;if(abs(x-downX)>90 && target in 0 until headers.length())transition(target,initial)else animateSlide(old);return true}
                 if(tab==4 && y in 575f..630f && x>1000){gamingHub();return true}
                 if(y in 108f..155f){
@@ -1088,7 +1144,7 @@ class UpstreamActivity : Activity() {
                         val h=headers.getJSONObject(i);if(x>=h.f("x")-8 && x<=h.f("x")+h.f("w")+8){switchTab(i-tab);return true}
                     }
                 }
-                if(y>640){when{ x in 315f..385f->onKeyDown(KeyEvent.KEYCODE_BACK,KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_BACK));x in 385f..485f->gamingHub();else->guide()};return true}
+                if(y>640){touchFooter(x,y);return true}
                 if(y<95 && x>900){profile();return true}
                 if(tab==0){search();return true}
                 for((i,t) in tiles().withIndex()){if(box(t).contains(x,y)){selected=i;animateFocus();action(t.getString("command"));return true}}

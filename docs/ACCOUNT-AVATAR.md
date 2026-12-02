@@ -1,0 +1,13 @@
+# Xbox account and 3D avatar integration
+## Xbox
+The old "Sign in" only opened xbox.com. v0.9.4 provides an explicit optional developer-configured Microsoft device flow on the consumers endpoint using the application's own client ID and XboxLive.signin, followed by the documented Xbox User Token exchange. The client must be registered for personal Microsoft accounts and allowed public-client flows and the requested scope. The flow may be refused; no credentials or secrets are embedded. Use the official Microsoft browser page to approve the displayed one-time code. The app reports the error code/HTTP status without dumping tokens. User-token authorization is temporary (in memory, capped at five minutes); it does NOT imply XSTS, profile, entitlement, friends, messaging, achievements or multiplayer access. Those need authorized title/relying party setup; do not borrow another client's identity or bypass a restriction. Sign out clears only DashX360's temporary session. Xbox Cloud and official profile browser sessions are independent.
+
+Sources: https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-device-code and https://learn.microsoft.com/en-us/gaming/gdk/docs/services/fundamentals/s2s-auth-calls/service-authentication/live-website-authentication
+
+## Avatars
+360sona is a third-party fan project. The screenshot warning is from the site itself: it is designed for desktop screens; some ISPs/web filters also block it. The browser is the recommended fallback; WebView is optional, with visible Back/Browser/Reload controls and no password interception. No native assets or SDK are bundled. To proceed with native integration the owner needs to register the app, accept the SDK license, and obtain the Android build and licence file with the required modules and catalogue. Do not share private app keys; check whether the native Android editor module is actually available for this SDK. The docs say several optional modules are platform-specific. Native avatar editor, persistent manifest and dashboard avatar rendering still pending.
+
+Sources: https://360sona.com/devs/docs/install and https://360sona.com/devs/docs/guides/editor
+
+## QA
+Original imported tile command IDs audited against pinned XAML; obsolete media/Kinect services route to supported alternatives or explicit limitation. Not every legacy Xbox service is executable. Touch/controller navigation and real phone playback require testing. No actual Microsoft authorization or 360sona rendering tested in this release.

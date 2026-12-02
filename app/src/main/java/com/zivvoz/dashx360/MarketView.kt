@@ -12,7 +12,10 @@ class MarketView(
 ):View(activity){
     data class Card(val label:String,val icon:String="info",val entry:RecompCatalog.Entry?=null,val detail:String="",val enabled:Boolean=true)
     private val p=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private var selected=0
+    private var selected=if(mode=="tutorial")1 else 0
+    private var dragMoved=false
+    private var touchValid=false
+    private var lastDragY=0f
     private var scale=1f;private var ox=0f;private var oy=0f
     private var downX=0f;private var downY=0f;private var focus=1f
     private var anim:ValueAnimator?=null
@@ -35,6 +38,7 @@ class MarketView(
                 0->RectF(498f,176f,1180f,570f)
                 else->{val n=i-1;val x=100f+(n%2)*194f;val y=176f+(n/2)*132f;RectF(x,y,x+184f,y+122f)}
             }}
+            "tutorial"->cards.indices.map{i->i to when(i){0->RectF(100f,180f,1180f,440f);else->{val x=100f+(i-1)*365f;RectF(x,470f,x+350f,570f)}}}
             "grid"->(a until minOf(a+10,cards.size)).map{i->val n=i-a;val x=100f+(n%5)*218f;val y=166f+(n/5)*214f;i to RectF(x,y,x+207f,y+202f)}
             else->(a until minOf(a+6,cards.size)).map{i->val y=170f+(i-a)*72f;i to RectF(100f,y,1178f,y+66f)}
         }
@@ -51,7 +55,9 @@ class MarketView(
             val card=cards[i];val active=i==selected
             c.save();if(active)c.scale(focus,focus,r0.centerX(),r0.centerY())
             val r=r0;rect(c,RectF(r.left+4,r.top+5,r.right+4,r.bottom+5),0x44000000)
-            if(mode=="list"){
+            if(mode=="tutorial"&&i==0){rect(c,r,0xffe9eeed.toInt());wrap(c,card.label,r.left+34,r.top+55,r.width()-68f,32f,0xff303638.toInt(),5)}
+            else if(mode=="tutorial"){rect(c,r,if(active)0xff028d02.toInt()else 0xff455052.toInt());wrap(c,card.label,r.left+20,r.top+58,r.width()-40f,25f,Color.WHITE,2)}
+            else if(mode=="list"){
                 rect(c,r,if(active)0xff028d02.toInt()else 0xffe9eeed.toInt())
                 val color=if(active)Color.WHITE else 0xff303638.toInt()
                 MetroIcons.draw(c,p,card.icon,r.left+16,r.top+19,28f,color)
@@ -82,7 +88,8 @@ class MarketView(
             if(active){p.color=Color.WHITE;p.style=Paint.Style.STROKE;p.strokeWidth=3f;c.drawRect(r,p);p.style=Paint.Style.FILL}
             c.restore()
         }
-        text(c,"A  Select     B  Back     LB / RB  Page",100f,665f,22f)
+        val actions=listOf("A  Select" to 100f,"B  Back" to 330f,"LB  Previous" to 550f,"RB  Next" to 790f)
+        actions.forEach{(label,x)->rect(c,RectF(x,625f,x+200f,680f),0x38404040);text(c,label,x+15,660f,22f)}
         if(mode=="grid"||mode=="list")text(c,(selected+1).coerceAtMost(cards.size).toString()+" / "+cards.size,1040f,665f,22f)
         c.restore()
     }
@@ -92,7 +99,7 @@ class MarketView(
     }
     private fun select(){if(cards.getOrNull(selected)?.enabled==true)action(selected)}
     private fun move(dx:Int,dy:Int){
-        if(mode=="list"){focusTo(selected+if(dy!=0)dy else dx);return}
+        if(mode=="list"||mode=="tutorial"){focusTo((selected+if(dy!=0)dy else dx).coerceAtLeast(if(mode=="tutorial")1 else 0));return}
         if(mode=="grid"){focusTo(selected+if(dy!=0)dy*5 else dx);return}
         val rs=rects();val r=rs.firstOrNull{it.first==selected}?.second?:return
         val next=rs.filter{it.first!=selected}.mapNotNull{(i,b)->val x=b.centerX()-r.centerX();val y=b.centerY()-r.centerY();if(dx*x+dy*y<=0)null else i to (kotlin.math.abs(dx*x+dy*y)+2*kotlin.math.abs(dy*x+dx*y))}.minByOrNull{it.second}
@@ -111,11 +118,18 @@ class MarketView(
     }
     override fun onTouchEvent(e:MotionEvent):Boolean{
         val x=(e.x-ox)/scale;val y=(e.y-oy)/scale
-        if(e.actionMasked==MotionEvent.ACTION_DOWN){downX=x;downY=y;return true}
-        if(e.actionMasked==MotionEvent.ACTION_UP){
+        if(e.actionMasked==MotionEvent.ACTION_DOWN){downX=x;downY=y;lastDragY=y;dragMoved=false;touchValid=true;return true}
+        if(e.actionMasked==MotionEvent.ACTION_CANCEL){touchValid=false;return true}
+        if(e.actionMasked==MotionEvent.ACTION_MOVE&&touchValid&&mode=="list"){
+            val steps=((lastDragY-y)/60f).toInt()
+            if(steps!=0){focusTo(selected+steps);lastDragY-=steps*60f;dragMoved=true};return true
+        }
+        if(e.actionMasked==MotionEvent.ACTION_UP&&touchValid){
+            touchValid=false
+            if(dragMoved)return true
             val dx=x-downX;val dy=y-downY
-            if(mode!="home"&&(kotlin.math.abs(dx)>80||kotlin.math.abs(dy)>80)){focusTo(selected+if(mode=="grid"){if(dx+dy<0)10 else -10}else{if(dy<0)4 else -4});return true}
-            if(y>=630){if(x<255)select()else if(x<430){MetroAudio.back(activity);back()}else if(x<700)focusTo(selected-6)else focusTo(selected+6);return true}
+            if(mode in listOf("grid","list")&&(kotlin.math.abs(dx)>80||kotlin.math.abs(dy)>80)){focusTo(selected+if(mode=="grid"){if(dx+dy<0)10 else -10}else{if(dy<0)4 else -4});return true}
+            if(y in 625f..680f){when(x){in 100f..300f->select();in 330f..530f->{MetroAudio.back(activity);back()};in 550f..750f->focusTo(selected-if(mode=="grid")10 else 6);in 790f..990f->focusTo(selected+if(mode=="grid")10 else 6)};return true}
             rects().firstOrNull{it.second.contains(x,y)}?.let{focusTo(it.first);select()}
         };return true
     }
