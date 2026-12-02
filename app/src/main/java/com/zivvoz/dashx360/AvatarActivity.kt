@@ -26,17 +26,18 @@ class AvatarActivity:Activity(){
         subPage=false
         web?.let{(it.parent as? ViewGroup)?.removeView(it);if(!rendererGone)it.destroy()};web=null;rendererGone=false
         root.removeAllViews()
-        val v=MetroOverlay(this,"Avatar Studio • 360sona",listOf("play" to "Native 3D avatar gallery (GLB)",
+        val v=MetroOverlay(this,"Avatar Studio • 360sona",listOf("play" to if(SonaStudioActivity.available())"Classic Avatar Studio • native" else "Classic Avatar Studio • SDK build required",
+            "play" to "Native 3D avatar gallery (GLB)",
             "play" to "Open 3D editor in supported browser",
             "play" to "Experimental in-app editor",
             "info" to "Native avatar SDK: developer setup",
-            "info" to "Connection or mobile editor help","back" to "Back"),{i->when(i){0->startActivity(Intent(this,NativeAvatarActivity::class.java));1->browser();2->editor();3->setup();4->help();5->finish()}},{finish()})
+            "info" to "Connection or mobile editor help","back" to "Back"),{i->when(i){0->if(SonaStudioActivity.available())startActivity(Intent(this,SonaStudioActivity::class.java))else setup();1->startActivity(Intent(this,NativeAvatarActivity::class.java));2->browser();3->editor();4->setup();5->help();6->finish()}},{finish()})
         root.addView(v,FrameLayout.LayoutParams(-1,-1));v.requestFocus()
     }
     private fun setup(){
         subPage=true
         root.removeAllViews()
-        val v=MetroOverlay(this,"Native Avatar SDK",listOf("info" to "Requires registered DashX360 app and licensed Android SDK",
+        val v=MetroOverlay(this,"Native Avatar SDK",listOf("info" to "Owner SDK registered; install local SDK and build with -PdashSona=true",
             "play" to "Open 360sona developer portal","info" to "Read SDK installation instructions","back" to "Back"),{i->
             when(i){1->open("https://360sona.com/devs");2->open("https://360sona.com/devs/docs/install");3->menu()}
         },{menu()});root.addView(v,FrameLayout.LayoutParams(-1,-1));v.requestFocus()

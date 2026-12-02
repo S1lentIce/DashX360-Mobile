@@ -4,3 +4,7 @@ local.properties
 app/src/main/assets/upstream/
 
 app/libs/*.aar
+
+app/sona-sdk/
+app/sona-sdk.tmp/
+360sona-native-sdk-*.zip

@@ -43,6 +43,7 @@
         <activity android:name=".TutorialActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
         <activity android:name=".RecompMarketplaceActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
         <activity android:name=".NativeAvatarActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
+        <activity android:name=".SonaStudioActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
         <activity android:name=".AvatarActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
         <activity android:name=".CloudActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
         <activity android:name=".RecompDemoActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
