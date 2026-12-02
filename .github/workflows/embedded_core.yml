@@ -47,12 +47,27 @@ jobs:
           readelf -h core-export/libdash_recomp_test.so | grep AArch64
           readelf -Ws core-export/libdash_recomp_test.so | grep Java_com_zivvoz_dashx360_RecompSelfTest_runNative
           readelf -Ws core-export/libdash_recomp_test.so | grep Java_com_zivvoz_dashx360_RecompDemo_stepNative
+      - name: Cache native Gradle dependencies
+        uses: gradle/actions/setup-gradle@v4
       - name: Compile native Android library
         run: |
           cd "$RUNNER_TEMP/xendroid"
           printf 'sdk.dir=%s\ncmake.dir=%s/cmake/3.30.3\n' "$ANDROID_HOME" "$ANDROID_HOME" > local.properties
           chmod +x gradlew
-          ./gradlew :emulator-core:assembleRelease --no-daemon --max-workers=2
+          set -euo pipefail
+          # Retry only transient repository/network failures, not ordinary compile errors.
+          for attempt in 1 2 3; do
+            log="$RUNNER_TEMP/xendroid-gradle-$attempt.log"
+            if ./gradlew :emulator-core:assembleRelease --no-daemon --max-workers=2 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            if [[ "$attempt" == 3 ]] || ! grep -Eiq 'status code (429|502|503|504)|Too Many Requests|Read timed out|Connection reset|Connect timed out|Temporary failure in name resolution' "$log"; then
+              exit 1
+            fi
+            echo "::warning::Transient dependency/network failure on attempt $attempt; retrying with existing Gradle cache."
+            sleep "$((45 * attempt))"
+          done
+          exit 1
       - name: Export native core
         run: |
           mkdir -p core-export

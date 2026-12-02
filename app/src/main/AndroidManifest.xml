@@ -13,10 +13,11 @@
     <application
         android:allowBackup="true"
         android:hardwareAccelerated="true"
-        android:icon="@drawable/ic_xbox_logo"
+        android:icon="@drawable/ic_dashx360_launcher"
+        android:roundIcon="@drawable/ic_dashx360_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:banner="@drawable/ic_xbox_logo"
+        android:banner="@drawable/ic_dashx360_symbol"
         android:theme="@style/Theme.DashX360">
 
         <activity

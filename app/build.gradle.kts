@@ -28,8 +28,8 @@ android {
         applicationId = "com.zivvoz.dashx360"
         minSdk = if (file("libs/xendroid-core.aar").exists()) 29 else 24
         targetSdk = 34
-        versionCode = 35
-        versionName = "0.9.8"
+        versionCode = 36
+        versionName = "0.9.9"
         if (sonaEnabled) {
             ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
             externalNativeBuild { cmake { arguments += "-DSONA_SDK_DIR=${sonaDir.absolutePath.replace('\\', '/')}" } }

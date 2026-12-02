@@ -118,3 +118,6 @@ Native Filament 1.56 GLB gallery imports a user-authorized, self-contained model
 
 ## v0.9.8 — Licensed Classic Avatar Studio (optional local build)
 Adds an optional C++/JNI GLES renderer integration for the owner's 360sona Android SDK, stock wardrobe and random outfit controls, local appearance saving, rotation and zoom. The app-specific SDK is deliberately excluded from Git and CI releases; see docs/SONA-SDK.md. Real device and licensed build tests pending. Default builds retain the existing gallery and browser routes.
+
+## v0.9.9 — Brand icon and build resilience
+Uses the owner-supplied central DashX360 emblem (no wordmark), cropped to 192x192 WebP, as the launcher and round icon, with Android adaptive masking. Adds Gradle dependency caching to native CI and bounded retries for transient HTTP 429/502/503/504 and network errors. Ordinary compilation errors still fail. The licensed 360sona SDK remains excluded from standard releases; no emulator or save changes.
