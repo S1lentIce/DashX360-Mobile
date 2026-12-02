@@ -106,7 +106,7 @@ class ReleaseUpdater(private val activity:Activity) {
     private fun checking(){notes?.text="";state("Checking GitHub releases…",null,showProgress=true,back="Cancel",backRun={cancelled.set(true);dialog?.dismiss()})}
     private fun mismatch(update:Update){
         notes?.text=""
-        state("Version "+update.name+" uses a different signing certificate. Android blocks replacement. Do not uninstall before exporting your data. The developer must retain the same private signing key for all subsequent updates.","Signing details",{signingDetails(update)},back="Later")
+        state("Version "+update.name+" uses a different signing certificate. Android blocks replacement. Export and verify a backup before considering migration. Existing apps and saves remain unchanged.","Backup & restore",{dialog?.dismiss();activity.startActivity(Intent(activity,BackupActivity::class.java))},back="Later")
     }
     private fun signingDetails(update:Update){
         notes?.text="Installed: "+certificate().take(64)+"\nRelease: "+update.signer

@@ -160,6 +160,7 @@ class UpstreamActivity : Activity() {
             item("Gaming","Open the cloud gaming and Xbox 360 disc library."){external{gamingHub()}},
             item("Manage My Games","Select apps for the game library."){external{manageGames()}},
             item("Achievements","View your local achievements and Gamerscore."){achievements()},
+            item("Backup & restore","Export local profile and saves before signing migration."){external{startActivity(Intent(this,BackupActivity::class.java))}},
             item("System Update","Check, download and install updates inside DashX360.",{packageManager.getPackageInfo(packageName,0).versionName?:""}){external{updater.check(true)}},
             item("Automatic update checks","Notify when a compatible or newer release is available.",{if(updater.autoEnabled())"On" else "Off"}){updater.toggleAuto();scene.invalidate()},
             item("Update signing certificate","Copy installed signing fingerprint for update diagnosis."){getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("DashX360 signing",updater.certificate()));Toast.makeText(this,"Signing fingerprint copied",Toast.LENGTH_SHORT).show()},

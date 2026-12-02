@@ -187,7 +187,7 @@ jobs:
           signer=$("$tools/apksigner" verify --print-certs DashX360.apk | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
           test -n "$signer"
           # Reject accidental key rotation after the first permanently signed release.
-          previous=$(gh release list --limit 100 --json tagName,isPrerelease,isDraft --jq '[.[] | select(.isPrerelease==false and .isDraft==false) | .tagName][0] // empty')
+          previous=$(gh release list --limit 100 --json tagName,isPrerelease,isDraft --jq '[.[] | select(.isDraft==false and (.tagName | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))) | .tagName][0] // empty')
           if [[ -n "$previous" ]]; then
             mkdir -p "$RUNNER_TEMP/prior-update"
             gh release download "$previous" -p update.json -D "$RUNNER_TEMP/prior-update"
@@ -196,4 +196,4 @@ jobs:
           fi
           export VERSION="$version" CODE="$code" TAG="$tag" SIGNER="$signer" APK="DashX360.apk"
           python3 tools/update_manifest.py > update.json
-          gh release create "$tag" DashX360.apk update.json --target "$GITHUB_SHA" --title "DashX360 $version" --notes "Signed ARM64 Android release with integrated experimental Xbox 360 core and in-app updates. Native game playback is not yet validated." --latest
+          gh release create "$tag" DashX360.apk update.json --target "$GITHUB_SHA" --prerelease --title "DashX360 $version Signed RC" --notes "Permanently signed release candidate with integrated experimental Xbox 360 core. Native game playback and migration require device validation."

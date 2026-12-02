@@ -41,6 +41,7 @@
             </intent-filter>
         </activity>
         <activity android:name=".XboxAccountActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
+        <activity android:name=".BackupActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
         <activity android:name=".TutorialActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
         <activity android:name=".RecompMarketplaceActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
         <activity android:name=".NativeAvatarActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
