@@ -26,9 +26,20 @@ object BackupPolicy {
     const val MAX_META=8*1024*1024
     const val MAX_TOTAL=64L*1024*1024*1024
     val stores=setOf("upstream","virtual_discs","emu_settings","local_achievements_v1","recomp_market")
-    private val excluded=setOf("startup_pending","setup_resources_v2","tutorial_seen_v1","tutorial_seen_v2")
-    fun allowedKey(store:String,key:String):Boolean = store in stores&&key.isNotBlank()&&key.length<=512&&key !in excluded&&
-        !Regex("password|secret|token|licen[cs]e|client_id|app_key",RegexOption.IGNORE_CASE).containsMatchIn(key)
+    private val upstreamStrings=setOf("gamertag","motto","name","location","description","pins","recent","played","localFriends","game_sort")
+    private val upstreamBools=setOf("full","sounds")
+    private val emuBools=setOf("touch","fps","async","vsync","shaders","quietLogging","dynamicPipeline","avoidGeometry","dedicatedAudio")
+    private val emuInts=setOf("scale","limit","display","pipelineThreads","audioFrames","splitDraws","smartUndo","opacity")
+    fun discId(name:String)=name.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\.(iso|xex|zar)",RegexOption.IGNORE_CASE))
+    fun typeFor(store:String,key:String):String?=when(store){
+        "upstream"->when(key){in upstreamStrings->"s";in upstreamBools->"b";"theme"->"i";"manual_game_packages_v1"->"set";else->null}
+        "virtual_discs"->if(key in setOf("items","inserted"))"s" else null
+        "emu_settings"->if(discId(key.substringBeforeLast('.')))when(key.substringAfterLast('.')){in emuBools->"b";in emuInts->"i";"preset"->"s";else->null}else null
+        "local_achievements_v1"->if(key.matches(Regex("[A-Za-z0-9_]{1,80}")))"l" else null
+        "recomp_market"->if(key.matches(Regex("[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")))"s" else null
+        else->null
+    }
+    fun allowedKey(store:String,key:String)=typeFor(store,key)!=null
     fun allowedPath(path:String):Boolean{
         if(path.length>768||path.startsWith("/")||path.contains('\\')||path.contains(':')||path.any{it.code<32})return false
         val parts=path.split("/")
@@ -38,7 +49,7 @@ object BackupPolicy {
             return parts.size>=3&&parts[1] in setOf("covers","disc-covers","performance")
         }
         if(parts[0]!="external"||parts.size<3)return false
-        if(parts[1]=="virtual-discs")return parts.size==3&&parts[2].substringAfterLast('.').lowercase() in setOf("iso","xex","zar")
+        if(parts[1]=="virtual-discs")return parts.size==3&&discId(parts[2])
         // Xenia content tree is the save/content store. Never migrate absolute-path config, logs or shader caches.
         return parts[1]=="compose"&&parts.size>=4&&parts[2]=="content"
     }
@@ -129,7 +140,7 @@ private class MigrationStore(private val c:Context){
                     is Set<*>->{require(value.all{it is String});typed.put("type","set").put("value",JSONArray(value.toList()))}
                     else->continue
                 }
-                group.put(key,typed)
+                if(typed.optString("type")==BackupPolicy.typeFor(name,key))group.put(key,typed)
             }
             all.put(name,group)
         }
@@ -210,8 +221,9 @@ private class MigrationStore(private val c:Context){
             for(key in group.keys()){
                 require(BackupPolicy.allowedKey(name,key)){"Unexpected settings key"}
                 val item=group.getJSONObject(key)
+                require(item.getString("type")==BackupPolicy.typeFor(name,key)){"Unexpected settings type"}
                 when(item.getString("type")){
-                    "s"->require(item.get("value") is String)
+                    "s"->{require(item.get("value") is String);validateString(name,key,item.getString("value"))}
                     "b"->require(item.get("value") is Boolean)
                     "i"->item.getInt("value")
                     "l"->item.getString("value").toLong()
@@ -220,6 +232,16 @@ private class MigrationStore(private val c:Context){
                     else->error("Invalid settings type")
                 }
             }
+        }
+    }
+    private fun validateString(store:String,key:String,value:String){
+        if(store=="virtual_discs"){
+            if(key=="inserted"){require(value.isEmpty()||BackupPolicy.discId(value)){"Invalid disc identifier"};return}
+            val a=JSONArray(value);require(a.length()<=25000);val ids=HashSet<String>()
+            for(i in 0 until a.length()){val id=a.getJSONObject(i).getString("file");require(BackupPolicy.discId(id)&&ids.add(id)){"Unsafe or duplicate disc identifier"}}
+        }
+        if(store=="upstream"&&key in setOf("pins","recent","played","localFriends")){
+            val a=JSONArray(value);require(a.length()<=25000);for(i in 0 until a.length())require(a.get(i) is String)
         }
     }
     private fun applyPrefs(prefs:JSONObject){
