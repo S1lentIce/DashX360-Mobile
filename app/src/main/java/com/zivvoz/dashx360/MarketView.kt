@@ -98,7 +98,7 @@ class MarketView(
         selected=next.coerceIn(if(mode=="tutorial")1 else 0,cards.lastIndex);anim?.cancel();anim=ValueAnimator.ofFloat(1f,1.035f).apply{duration=140;interpolator=DecelerateInterpolator();addUpdateListener{focus=it.animatedValue as Float;invalidate()};start()};invalidate()
     }
     private fun pageBy(delta:Int){if(mode=="tutorial"){action(if(delta<0)2 else 1);return};if(mode!="home")focusTo(selected+delta*if(mode=="grid")10 else 6)}
-    private fun select(){if(cards.getOrNull(selected)?.enabled==true)action(selected)}
+    private fun select(){if(cards.getOrNull(selected)?.enabled==true){MetroAudio.select(activity);action(selected)}}
     private fun move(dx:Int,dy:Int){
         if(mode=="list"||mode=="tutorial"){focusTo((selected+if(dy!=0)dy else dx).coerceAtLeast(if(mode=="tutorial")1 else 0));return}
         if(mode=="grid"){focusTo(selected+if(dy!=0)dy*5 else dx);return}

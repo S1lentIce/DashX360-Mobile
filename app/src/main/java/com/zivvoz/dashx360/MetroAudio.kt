@@ -11,13 +11,15 @@ object MetroAudio {
     private var player:MediaPlayer?=null
     private var tone:ToneGenerator?=null
     private val handler=Handler(Looper.getMainLooper())
-    fun back(context:Context){
+    fun select(context:Context)=cue(context,false)
+    fun back(context:Context)=cue(context,true)
+    private fun cue(context:Context,back:Boolean){
         if(!context.getSharedPreferences("upstream",0).getBoolean("sounds",true))return
         val now=SystemClock.uptimeMillis();if(now-last<100)return;last=now
         val root=File(context.filesDir,"upstream-art/Audio/Sounds")
-        val file=listOf("14. Back.mp3","15. Back 2.mp3","guide-back.wav","select-out-menu.wav").map{File(root,it)}.firstOrNull{it.isFile}
+        val file=(if(back)listOf("14. Back.mp3","15. Back 2.mp3","guide-back.wav","select-out-menu.wav")else listOf("10. Select A.mp3","tile-hover.wav")).map{File(root,it)}.firstOrNull{it.isFile}
         fun fallback(){
-            runCatching{tone?.release();val t=ToneGenerator(AudioManager.STREAM_MUSIC,45);tone=t;t.startTone(ToneGenerator.TONE_PROP_BEEP2,110);handler.postDelayed({if(tone===t){tone=null;t.release()}},180)}
+            runCatching{tone?.release();val t=ToneGenerator(AudioManager.STREAM_MUSIC,45);tone=t;t.startTone(if(back)ToneGenerator.TONE_PROP_BEEP2 else ToneGenerator.TONE_PROP_BEEP,110);handler.postDelayed({if(tone===t){tone=null;t.release()}},180)}
         }
         if(file==null){fallback();return}
         runCatching{

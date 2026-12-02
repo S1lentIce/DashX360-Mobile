@@ -41,11 +41,20 @@ class UpstreamActivity : Activity() {
     private var startupHandler=android.os.Handler(android.os.Looper.getMainLooper())
     private var dashboardForeground=false
     private var tutorialRequested=false
+    private var resourcePromptOpen=false
+    private var setupImport=false
+    private var importProgress:android.app.ProgressDialog?=null
+    @Volatile private var importCancelled=false
     private val entryUpdate=object:Runnable{
         override fun run(){
             if(!dashboardForeground||isFinishing||isDestroyed||recoveryMode||!::scene.isInitialized)return
             if(bootVideo!=null||scene.isLoading()){startupHandler.postDelayed(this,500);return}
-            if(!prefs.getBoolean("tutorial_seen_v1",false)&&!tutorialRequested){tutorialRequested=true;startActivity(Intent(this@UpstreamActivity,TutorialActivity::class.java));return}
+            if(importing||resourcePromptOpen)return
+            if(!prefs.getBoolean("setup_resources_v2",false)){
+                if(File(artwork,"Boot/Boot Screen.mp4").isFile&&File(artwork,"Misc/disc-tray.png").isFile)prefs.edit().putBoolean("setup_resources_v2",true).apply()
+                else{offerResources();return}
+            }
+            if(!prefs.getBoolean("tutorial_seen_v2",false)&&!tutorialRequested){tutorialRequested=true;startActivity(Intent(this@UpstreamActivity,TutorialActivity::class.java));return}
             updater.setForeground(true)
             runCatching{updater.check(false)}.onFailure{reportFailure("update check",it)}
         }
@@ -136,6 +145,7 @@ class UpstreamActivity : Activity() {
     private fun consoleSettings(){
         scene.openMenu("Console Settings","system settings",listOf(
             item("Getting started","Replay the first-run touch and controller tutorial."){external{startActivity(Intent(this,TutorialActivity::class.java))}},
+            item("System information","View hardware, storage and account readiness."){systemInfo()},
             item("Display","Screen framing and full-screen mode.",{if(prefs.getBoolean("full",true))"Full screen" else "16:9"}){displayMenu()},
             item("Themes","Choose the original dashboard or another color scheme."){themeMenu()},
             item("Audio","Enable original dashboard navigation and selection sounds.",{if(prefs.getBoolean("sounds",true))"On" else "Off"}){prefs.edit().putBoolean("sounds",!prefs.getBoolean("sounds",true)).apply();scene.invalidate()},
@@ -151,6 +161,19 @@ class UpstreamActivity : Activity() {
             item("Achievements","View your local achievements and Gamerscore."){achievements()},
             item("System Update","Check, download and install updates inside DashX360.",{packageManager.getPackageInfo(packageName,0).versionName?:""}){external{updater.check(true)}},
             item("Android settings","Open device settings when a system feature requires it."){external{startActivity(Intent(Settings.ACTION_SETTINGS))}}
+        ))
+    }
+    private fun systemInfo(){
+        val h=HardwareProbe.inspect(this);val fmt=android.text.format.Formatter.formatFileSize(this,filesDir.usableSpace)
+        scene.openMenu("System information","DashX360",listOf(
+            item("Version",packageManager.getPackageInfo(packageName,0).versionName.orEmpty()){},
+            item("Device",Build.MANUFACTURER+" "+Build.MODEL){},
+            item("Processor",h.soc){},item("Graphics",h.gpu+" • Vulkan "+if(h.vulkan)"detected" else "not detected"){},
+            item("Memory",h.ramMiB.toString()+" MiB total • "+h.availableMiB+" MiB available"){},
+            item("Storage",fmt+" free in app storage"){},
+            item("Native core",if(runCatching{Class.forName("xendroid.compose.Emulator");true}.getOrDefault(false))"Included" else "Not detected"){},
+            item("Copy system report","Copy non-secret hardware diagnostics."){getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("DashX360 diagnostics",h.json().toString(2)));Toast.makeText(this,"Copied",Toast.LENGTH_SHORT).show()},
+            item("Back","Return to settings."){scene.backMenu()}
         ))
     }
     private fun findApp(vararg terms:String){
@@ -218,6 +241,22 @@ class UpstreamActivity : Activity() {
         }
         return super.dispatchKeyEvent(event)
     }
+    private fun continueSetup(){prefs.edit().putBoolean("setup_resources_v2",true).apply();resourcePromptOpen=false;setupImport=false;startupHandler.removeCallbacks(entryUpdate);startupHandler.postDelayed(entryUpdate,250)}
+    private fun offerResources(){
+        if(resourcePromptOpen||isFinishing||isDestroyed)return
+        resourcePromptOpen=true
+        val pt=java.util.Locale.getDefault().language=="pt"
+        val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(30,22,30,18);setBackgroundColor(0xff3b4446.toInt())}
+        fun text(s:String,size:Float,color:Int=Color.WHITE){root.addView(TextView(this).apply{this.text=s;textSize=size;setTextColor(color);setPadding(0,5,0,12)})}
+        text("DashX360  /  "+if(pt)"Configuração inicial" else "Initial setup",25f)
+        text(if(pt)"Deseja baixar os recursos visuais e sonoros do dashboard?" else "Download the dashboard artwork and sounds?",22f)
+        text(if(pt)"Ícones, imagens, sons de navegação e animação de inicialização. Download opcional do projeto original. Use Wi-Fi; o tamanho final varia." else "Icons, images, navigation sounds and startup animation. Optional download from the original project. Wi-Fi recommended; final size varies.",16f,0xffcbd6d7.toInt())
+        val dlg=AlertDialog.Builder(this).setView(root).setCancelable(false).create()
+        fun button(label:String,green:Boolean,action:()->Unit){root.addView(android.widget.Button(this).apply{this.text=label;isAllCaps=false;setTextColor(Color.WHITE);setBackgroundTintList(android.content.res.ColorStateList.valueOf(if(green)0xff028d02.toInt()else 0xff596264.toInt()));setOnClickListener{dlg.dismiss();action()}})}
+        button(if(pt)"Baixar recursos" else "Download resources",true){setupImport=true;resourcePromptOpen=false;downloadArtwork()}
+        button(if(pt)"Continuar sem baixar" else "Continue without download",false){continueSetup()}
+        dlg.show()
+    }
     private fun artworkDialog(){
         scene.openMenu("Storage & Resources","original dashboard content",listOf(
             item("Download original assets","Download the pinned original artwork, sounds and startup video for local use. Wi-Fi recommended.",{if(File(artwork,"Boot/Boot Screen.mp4").isFile)"Installed" else "Not installed"}){external{downloadArtwork()}},
@@ -263,7 +302,7 @@ class UpstreamActivity : Activity() {
             // Original media is opt-in in Settings; do not overlap first-run tutorial.
         }catch(e:Exception){showRecovery("dashboard initialization",e)}
     }
-    override fun onDestroy(){startupHandler.removeCallbacksAndMessages(null);runCatching{updater.close()};runCatching{bootVideo?.stopPlayback()};runCatching{pool?.release()};pool=null;runCatching{sound?.release()};sound=null;io.shutdownNow();super.onDestroy()}
+    override fun onDestroy(){importCancelled=true;runCatching{importProgress?.dismiss()};startupHandler.removeCallbacksAndMessages(null);runCatching{updater.close()};runCatching{bootVideo?.stopPlayback()};runCatching{pool?.release()};pool=null;runCatching{sound?.release()};sound=null;io.shutdownNow();super.onDestroy()}
     override fun onBackPressed(){if(::scene.isInitialized)scene.onKeyDown(KeyEvent.KEYCODE_BACK,KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_BACK)) else super.onBackPressed()}
     private fun immersive() {
         if(Build.VERSION.SDK_INT>=28){val lp=window.attributes;lp.layoutInDisplayCutoutMode=WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;window.attributes=lp}
@@ -308,17 +347,21 @@ class UpstreamActivity : Activity() {
     }
     private fun importArtwork(open:()->InputStream){
         if(importing)return
-        importing=true
-        Toast.makeText(this,"Importing original artwork…",Toast.LENGTH_SHORT).show()
+        importing=true;importCancelled=false
+        val initialSetup=setupImport
+        val progress=android.app.ProgressDialog(this).apply{setTitle("Dashboard resources");setMessage("Preparing artwork and sounds…");setProgressStyle(android.app.ProgressDialog.STYLE_SPINNER);setCancelable(false);setButton(android.content.DialogInterface.BUTTON_NEGATIVE,"Cancel"){_,_->importCancelled=true};show()}
+        importProgress=progress
         Thread {
             val tmp=File(filesDir,"upstream-art-staging")
             val old=File(filesDir,"upstream-art-backup")
             val ok=runCatching {
+                require(filesDir.usableSpace>320L*1024*1024){"Insufficient storage"}
                 tmp.deleteRecursively(); tmp.mkdirs()
                 var total=0L; var count=0
                 open().use { input ->
                     ZipInputStream(input).use { zip ->
                         while(true){
+                            if(importCancelled)error("Cancelled")
                             val entry=zip.nextEntry ?: break
                             val path=entry.name.substringAfter("Assets/","")
                             if(!entry.isDirectory && path.isNotEmpty() && !path.contains('\\') &&
@@ -327,10 +370,12 @@ class UpstreamActivity : Activity() {
                                 val out=File(tmp,path)
                                 require(out.canonicalPath.startsWith(tmp.canonicalPath+File.separator))
                                 require(++count <= 4000)
+                                if(count%20==0){val n=count;runOnUiThread{if(!isDestroyed&&progress.isShowing)progress.setMessage("Imported "+n+" resources…")}}
                                 out.parentFile?.mkdirs()
                                 out.outputStream().use { dest ->
                                     val buffer=ByteArray(32768); var size=0L
                                     while(true){
+                                        if(importCancelled)error("Cancelled")
                                         val n=zip.read(buffer); if(n<0) break
                                         size+=n; total+=n
                                         require(size<=32L*1024*1024 && total<=300L*1024*1024)
@@ -342,6 +387,7 @@ class UpstreamActivity : Activity() {
                         }
                     }
                 }
+                require(!importCancelled)
                 require(File(tmp,"Boot/Boot Screen.mp4").isFile && File(tmp,"Misc/disc-tray.png").isFile && count>20)
                 old.deleteRecursively()
                 if(artwork.exists()) require(artwork.renameTo(old))
@@ -350,11 +396,13 @@ class UpstreamActivity : Activity() {
             }.isSuccess
             tmp.deleteRecursively()
             runOnUiThread {
-                importing=false
-                if(!isFinishing && ::scene.isInitialized) {
+                importing=false;importProgress=null
+                if(!isFinishing&&!isDestroyed&&progress.isShowing)progress.dismiss()
+                if(!isFinishing&&!isDestroyed && ::scene.isInitialized) {
                     scene.clearArtwork()
                     Toast.makeText(this,if(ok)"Original icons, sounds and boot installed" else "Import failed. Check connection or ZIP.",Toast.LENGTH_LONG).show()
-                    if(ok){preloadSounds();boot()}
+                    if(ok){preloadSounds();if(initialSetup){continueSetup();boot()}else boot()}
+                    else if(initialSetup){setupImport=false;resourcePromptOpen=true;AlertDialog.Builder(this).setTitle("Resources not installed").setMessage("Download cancelled or failed. Your existing files are unchanged.").setCancelable(false).setPositiveButton("Retry"){_,_->resourcePromptOpen=false;setupImport=true;downloadArtwork()}.setNegativeButton("Continue to tutorial"){_,_->continueSetup()}.show()}
                 }
             }
         }.start()
@@ -388,7 +436,7 @@ class UpstreamActivity : Activity() {
     private fun library(mode:String){
         val all=installed()
         val list=when(mode){
-            "games"->all.filter{ManualLibrary.contains(this,it.pkg)}.map{it.copy(game=true)}+Installed("Manage My Games","dash:manage-games",true)
+            "games"->all.filter{ManualLibrary.contains(this,it.pkg)}.map{it.copy(game=true)}.let{items->when(prefs.getString("game_sort","az")){"za"->items.reversed();"recent"->items.sortedBy{readList("recent").indexOf(it.pkg).let{n->if(n<0)Int.MAX_VALUE else n}};"pinned"->items.sortedBy{it.pkg !in readList("pins")};else->items}}+Installed("Manage My Games","dash:manage-games",true)
             "pins","recent"->readList(mode).mapNotNull{p->all.find{it.pkg==p}}
             else->all
         }
@@ -833,7 +881,7 @@ class UpstreamActivity : Activity() {
         private fun drawLibrary(c:Canvas){
             val mode=libMode ?: return
             text(c,"⌄ show me",80f,68f,18f);text(c,when(mode){"games"->"all games";"pins"->"my pins";"recent"->"recent";else->"all apps"},80f,96f,21f)
-            text(c,"⌄ sort",286f,68f,18f);text(c,"titles",286f,96f,21f)
+            text(c,"⌄ sort",286f,68f,18f);text(c,when(prefs.getString("game_sort","az")){"za"->"Z-A";"recent"->"recent";"pinned"->"pinned";else->"A-Z"},286f,96f,21f)
             val title=when(mode){"games"->"My Games";"pins"->"My Pins";"recent"->"Recent";"gaming"->"Xbox Gaming";else->"My Apps"}
             paint.textSize=30f;text(c,title,1202f-paint.measureText(title),96f,30f)
             text(c,"${libItems.count{it.pkg!="dash:manage-games"}} items",1065f,122f,18f)
@@ -851,7 +899,7 @@ class UpstreamActivity : Activity() {
             }
             c.restore()
             if(libItems.isEmpty())text(c,"No selected items",80f,360f,28f)
-            footer(c,listOf(Triple("A","Launch",0xFF6CB344.toInt()),Triple("B","Back",0xFFD73A3A.toInt()),Triple("X","Change cover",0xFF277DB8.toInt()),Triple("Y","Filters / pins",0xFFE0C33C.toInt())),75f,677f)
+            footer(c,listOf(Triple("A","Launch",0xFF6CB344.toInt()),Triple("B","Back",0xFFD73A3A.toInt()),Triple("X","Game actions",0xFF277DB8.toInt()),Triple("Y","Filters / pins",0xFFE0C33C.toInt())),75f,677f)
         }
         private fun footer(c:Canvas,items:List<Triple<String,String,Int>>,left:Float,y:Float){
             footerTargets.clear();var x=left
@@ -866,6 +914,8 @@ class UpstreamActivity : Activity() {
             val code=when(key){"A"->KeyEvent.KEYCODE_BUTTON_A;"B"->KeyEvent.KEYCODE_BUTTON_B;"X"->KeyEvent.KEYCODE_BUTTON_X;"Y"->KeyEvent.KEYCODE_BUTTON_Y;"L"->KeyEvent.KEYCODE_BUTTON_L1;"R"->KeyEvent.KEYCODE_BUTTON_R1;else->return false}
             return onKeyDown(code,KeyEvent(KeyEvent.ACTION_DOWN,code))
         }
+        private fun sortGames(){openMenu("Sort","My Games",listOf("az" to "Title A-Z","za" to "Title Z-A","recent" to "Recently played","pinned" to "Pinned first").map{(id,label)->item(label,"Change the order of your selected games.",{if(prefs.getString("game_sort","az")==id)"Active" else ""}){prefs.edit().putString("game_sort",id).apply();external{library("games")}}})}
+        private fun libraryActions(){val game=libItems.getOrNull(libSelected)?:return;if(game.pkg.startsWith("dash:")){filterLibrary();return};openMenu(game.name,"game actions",listOf(item("Launch","Open the selected app."){external{launch(game.pkg)}},item("Change cover","Choose an image."){external{chooseCover(game.pkg)}},item("Reset cover","Use the installed app icon."){coverFor(game.pkg).delete();clearArtwork();backMenu()},item("Pin / unpin","Change My Pins membership.",{if(game.pkg in readList("pins"))"Pinned" else ""}){val pins=readList("pins").toMutableSet();if(!pins.add(game.pkg))pins.remove(game.pkg);prefs.edit().putString("pins",JSONArray(pins.toList()).toString()).apply();invalidate()},item("My Games membership","Add or remove without uninstalling.",{if(ManualLibrary.contains(this@UpstreamActivity,game.pkg))"Added" else "Not added"}){ManualLibrary.toggle(this@UpstreamActivity,game.pkg);external{library(libMode?:"games")}},item("App information","Open Android app storage and permissions."){external{startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+game.pkg)))}},item("Back","Return to library."){backMenu()}))}
         private fun filterLibrary(){
             openMenu("Show Me","library",listOf(
                 item("My Games","Browse manually selected games."){external{library("games")}},
@@ -874,7 +924,8 @@ class UpstreamActivity : Activity() {
                 item("All apps","Browse installed applications."){external{library("apps")}},
                 item("My Pins","View pinned items."){external{library("pins")}},
                 item("Recent","Return to recently opened applications."){external{library("recent")}},
-                item("Manage pins","Choose which applications appear in My Pins."){external{pins()}}
+                item("Manage pins","Choose which applications appear in My Pins."){external{pins()}},
+                item("Sort My Games","Title, recent or pinned order."){sortGames()}
             ))
         }
         private fun fallback(c:Canvas,r:RectF,label:String){paint.color=Color.WHITE;paint.strokeWidth=4f;paint.style=Paint.Style.STROKE;val x=r.centerX();val y=r.centerY()-12;when{label.contains("recent",true)->{c.drawCircle(x,y,18f,paint);c.drawLine(x,y,x,y-11,paint);c.drawLine(x,y,x+9,y,paint)};label.contains("pins",true)->{c.drawRect(x-12,y-20,x+12,y+3,paint);c.drawLine(x,y+3,x,y+20,paint)};else->{c.drawRoundRect(x-22,y-13,x+22,y+13,5f,5f,paint);c.drawLine(x-12,y-6,x-12,y+6,paint);c.drawLine(x-18,y,x-6,y,paint);c.drawCircle(x+12,y,3f,paint)}};paint.style=Paint.Style.FILL}
@@ -1076,7 +1127,7 @@ class UpstreamActivity : Activity() {
                     KeyEvent.KEYCODE_DPAD_LEFT,KeyEvent.KEYCODE_BUTTON_L1->selectLibrary(libSelected-1)
                     KeyEvent.KEYCODE_DPAD_RIGHT,KeyEvent.KEYCODE_BUTTON_R1->selectLibrary(libSelected+1)
                     KeyEvent.KEYCODE_BUTTON_A,KeyEvent.KEYCODE_ENTER,KeyEvent.KEYCODE_DPAD_CENTER->libItems.getOrNull(libSelected)?.let{launch(it.pkg)}
-                    KeyEvent.KEYCODE_BUTTON_X->libItems.getOrNull(libSelected)?.takeUnless{it.pkg.startsWith("dash:")}?.let{chooseCover(it.pkg)}
+                    KeyEvent.KEYCODE_BUTTON_X->libraryActions()
                     KeyEvent.KEYCODE_BUTTON_Y->filterLibrary()
                     KeyEvent.KEYCODE_BUTTON_MODE,KeyEvent.KEYCODE_BUTTON_START->toggleGuide()
                     KeyEvent.KEYCODE_BUTTON_B,KeyEvent.KEYCODE_BACK,KeyEvent.KEYCODE_ESCAPE->closeLibrary()
@@ -1129,7 +1180,7 @@ class UpstreamActivity : Activity() {
                     gestureValid=false
                     if(gestureMoved||abs(x-downX)>24f){if(libItems.isNotEmpty()){libSelected=((libScroll+392f)/196f).toInt().coerceIn(0,libItems.lastIndex);invalidate()};return true}
                     if(touchFooter(x,y))return true
-                    if(y<135){filterLibrary();return true}
+                    if(y<135){if(x in 270f..450f&&libMode=="games")sortGames()else if(x<270f)filterLibrary();return true}
                     if(y>630)return true
                     for(i in libItems.indices){if(libraryRect(i).contains(x,y)){libSelected=i;animateFocus();launch(libItems[i].pkg);return true}}
                 };return true

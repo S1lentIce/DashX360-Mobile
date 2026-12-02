@@ -67,6 +67,8 @@ class RecompMarketplaceActivity:Activity(){
     private var returnAction:()->Unit={finish()}
     private var currentFilter:List<RecompCatalog.Entry> = emptyList()
     private var currentTitle="All ports"
+    private var currentEntry:RecompCatalog.Entry?=null
+    private var readyFile:File?=null
     override fun onCreate(state:Bundle?){super.onCreate(state);window.decorView.systemUiVisibility=5894;root=FrameLayout(this);setContentView(root);catalog()}
     private fun panel(title:String,rows:List<Pair<String,String>>,back:()->Unit,select:(Int)->Unit){
         returnAction=back
@@ -86,7 +88,7 @@ class RecompMarketplaceActivity:Activity(){
         val tiles=listOf(MarketView.Card(featured.title,"star",featured,"Featured • Xbox original • native Vulkan"),
             MarketView.Card("All ports ("+RecompCatalog.entries.size+")","gamepad"),
             MarketView.Card("Search","filter"),MarketView.Card("Platforms","disc"),
-            MarketView.Card("Genres","filter"),MarketView.Card("Installed","play"),MarketView.Card("Experimental","info"))
+            MarketView.Card("Genres","filter"),MarketView.Card("Installed","play"),MarketView.Card("Downloads","insert"))
         showCards("featured","featured     games     platforms     downloads",tiles,"home",{finish()}){i->when(i){
             0->{currentFilter=RecompCatalog.entries;currentTitle="All ports";details(featured)}
             1->listPorts("All ports",RecompCatalog.entries)
@@ -94,8 +96,20 @@ class RecompMarketplaceActivity:Activity(){
             3->categories(true)
             4->categories(false)
             5->listPorts("Installed",RecompCatalog.entries.filter{installed(it)})
-            6->listPorts("Experimental",RecompCatalog.entries.filter{it.stage!="Release"})
+            6->downloadCenter()
         }}
+    }
+    private fun cached(e:RecompCatalog.Entry)=File(cacheDir,"recomp-downloads/"+e.repo.replace("/","_")+"/"+e.tag+"/"+e.apk)
+    private fun downloadCenter(){
+        val entries=RecompCatalog.entries.filter{cached(it).isFile}
+        val rows=entries.map{"insert" to (it.title+" • cached APK")}.toMutableList()
+        rows.add("filter" to "Experimental ports");rows.add("back" to "Back")
+        panel("Downloads",rows,{catalog()}){i->when{ i<entries.size->cachedActions(entries[i]);i==entries.size->listPorts("Experimental",RecompCatalog.entries.filter{it.stage!="Release"});else->catalog()}}
+    }
+    private fun cachedActions(e:RecompCatalog.Entry){
+        panel(e.title,listOf("insert" to "Verify and install cached APK","trash" to "Delete cached APK only","info" to "Open game details","back" to "Back"),{downloadCenter()}){i->when(i){
+            0->download(e);1->panel("Delete downloaded APK?",listOf("trash" to "Confirm delete","back" to "Cancel"),{cachedActions(e)}){j->if(j==0)cached(e).delete();downloadCenter()}
+            2->details(e);3->downloadCenter()}}
     }
     private fun searchPorts(){
         val field=android.widget.EditText(this).apply{setSingleLine(true);hint="Title or developer"}
@@ -114,6 +128,7 @@ class RecompMarketplaceActivity:Activity(){
     }
     private fun returnToList(){listPorts(currentTitle,currentFilter)}
     private fun details(e:RecompCatalog.Entry){
+        currentEntry=e;readyFile=null
         val pkg=prefs.getString(e.repo,"").orEmpty()
         val launch=if(pkg.isNotBlank())packageManager.getLaunchIntentForPackage(pkg)else null
         val guide=RecompRequirements.forEntry(e)
@@ -162,6 +177,8 @@ class RecompMarketplaceActivity:Activity(){
         io.execute{
             val dir=File(cacheDir,"recomp-downloads/"+e.repo.replace("/","_")+"/"+e.tag).apply{mkdirs()};val target=File(dir,e.apk);val tmp=File(dir,e.apk+".tmp")
             val result=runCatching{
+                val cachedOk=target.isFile&&target.length()==e.bytes&&hashApk(target)==e.sha
+                if(!cachedOk){
                 require(dir.usableSpace>e.bytes+32L*1024*1024){"Not enough free storage"}
                 require(packageManager.hasSystemFeature("android.hardware.vulkan.version")){"Vulkan support required"}
                 val c=URL(e.url).openConnection() as java.net.HttpURLConnection
@@ -177,6 +194,8 @@ class RecompMarketplaceActivity:Activity(){
                     require(count==e.bytes&&digest.digest().joinToString(""){"%02x".format(it)}==e.sha){"Release SHA-256 mismatch"}
                     require(tmp.renameTo(target)){"Unable to store APK"}
                 }finally{c.disconnect();tmp.delete()}
+                }
+                require(!cancelled){"Cancelled"}
                 val archive=packageManager.getPackageArchiveInfo(target.absolutePath,0)?:error("Invalid APK")
                 require(archive.packageName!=packageName){"Unexpected dashboard package"}
                 prefs.edit().putString(e.repo,archive.packageName).commit()
@@ -185,7 +204,9 @@ class RecompMarketplaceActivity:Activity(){
             runOnUiThread{downloading=false;if(!isDestroyed&&!isFinishing){val f=result.getOrNull();if(f==null||cancelled)notice(e,result.exceptionOrNull()?.message?:"Cancelled")else ready(e,f)}}
         }
     }
+    private fun hashApk(f:File):String{val digest=MessageDigest.getInstance("SHA-256");f.inputStream().use{input->val b=ByteArray(65536);while(true){if(cancelled||Thread.currentThread().isInterrupted)error("Cancelled");val n=input.read(b);if(n<0)break;digest.update(b,0,n)}};return digest.digest().joinToString(""){"%02x".format(it)}}
     private fun ready(e:RecompCatalog.Entry,f:File){
+        currentEntry=e;readyFile=f
         panel("Verified download",listOf("info" to "SHA-256 matches pinned publisher release","insert" to "Open Android installer","back" to "Back"),{details(e)}){i->
             if(i==1){
                 if(Build.VERSION.SDK_INT>=26&&!packageManager.canRequestPackageInstalls()){
@@ -195,6 +216,7 @@ class RecompMarketplaceActivity:Activity(){
         }
     }
     private fun notice(e:RecompCatalog.Entry,s:String){panel(e.title,listOf("info" to s,"back" to "Back"),{details(e)}){details(e)}}
+    override fun onResume(){super.onResume();val e=currentEntry;val f=readyFile;if(!downloading&&e!=null&&f!=null&&installed(e)){readyFile=null;details(e)}}
     override fun onBackPressed(){MetroAudio.back(this);if(downloading)cancelled=true else returnAction()}
     override fun onDestroy(){cancelled=true;io.shutdownNow();artworkIo.shutdownNow();super.onDestroy()}
 }
