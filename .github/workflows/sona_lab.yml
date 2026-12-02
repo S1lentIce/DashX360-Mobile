@@ -1,12 +1,18 @@
 name: Licensed Avatar Studio lab
 on:
   workflow_dispatch:
+    inputs:
+      accept_product_artifact:
+        description: 'I reviewed the licence and authorize a test APK artifact containing the SDK inside DashX360'
+        required: true
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
 jobs:
   licensed:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.accept_product_artifact
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -18,6 +24,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
+          cache-disabled: true
       - uses: android-actions/setup-android@v3
       - name: Prepare licensed package
         env:

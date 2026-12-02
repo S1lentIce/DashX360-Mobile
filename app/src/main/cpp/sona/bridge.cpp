@@ -25,7 +25,7 @@ static void send_http(void*,const sona_http_request* rq,sona_http_reply* reply){
     }
     bool queued=false;
     if(e->PushLocalFrame(80)==0){
-        int count=0;if(rq->headers)while(rq->headers[count]&&count<64)++count;
+        int count=0;if(rq->headers)while(count<64&&rq->headers[count])++count;
         auto str=e->FindClass("java/lang/String");
         auto headers=e->NewObjectArray(count,str,nullptr);
         auto body=e->NewByteArray(static_cast<jsize>(rq->body_len));
@@ -92,11 +92,13 @@ static std::vector<uint8_t> bytes(JNIEnv* e,jbyteArray a,int cap){
     return v;
 }
 static sona_result rebuild(Studio& s,const std::array<uint8_t,SONA_MANIFEST_BYTES>& m){
+    const auto previous=s.manifest;const bool hadAvatar=s.avatar!=nullptr;
     if(s.avatar){sona_avatar_remove(s.avatar);s.avatar=nullptr;}
     sona_add_options opts;sona_add_defaults(&opts);
     opts.clip="idle";
     const auto r=sona_avatar_add(s.ctx,m.data(),&opts,&s.avatar);
     if(r==SONA_OK){s.manifest=m;s.framed=false;}
+    else if(hadAvatar){sona_avatar_add(s.ctx,previous.data(),&opts,&s.avatar);s.framed=false;}
     return r;
 }
 static sona_result randomize(Studio& s,uint32_t style,uint32_t body=0){
