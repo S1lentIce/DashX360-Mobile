@@ -168,6 +168,6 @@ Java_com_zivvoz_dashx360_SonaBridge_save(JNIEnv* e,jobject,jlong h){
 extern "C" JNIEXPORT void JNICALL
 Java_com_zivvoz_dashx360_SonaBridge_close(JNIEnv*,jobject,jlong h,jboolean lost){
     auto s=get(h);if(!s)return;
-    if(lost&&s->renderer)sona_renderer_lost(s->renderer);
+    if((lost||eglGetCurrentContext()==EGL_NO_CONTEXT)&&s->renderer)sona_renderer_lost(s->renderer);
     delete s;
 }

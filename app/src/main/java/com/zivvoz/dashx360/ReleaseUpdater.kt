@@ -154,7 +154,7 @@ class ReleaseUpdater(private val activity:Activity) {
     }
     fun check(manual:Boolean){
         if(!manual&&!autoEnabled())return
-        if(activity.packageName.endsWith(".corelab")){if(manual)state("Core laboratory build. Normal releases do not update this separate installation.","Back",{dialog?.dismiss()});return}
+        if(activity.packageName.endsWith(".corelab")||activity.packageName.endsWith(".sonalab")){if(manual)state("Laboratory build. Normal releases do not update this separate installation.","Back",{dialog?.dismiss()});return}
         if(worker.isShutdown||!busy.compareAndSet(false,true))return
         val now=System.currentTimeMillis()
         if(!manual&&(dialog?.isShowing==true||pendingPermission||restoring)){busy.set(false);return}

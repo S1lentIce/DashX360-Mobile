@@ -35,7 +35,11 @@ android {
             externalNativeBuild { cmake { arguments += "-DSONA_SDK_DIR=${sonaDir.absolutePath.replace('\\', '/')}" } }
         }
         // A lab install never replaces the normal DashX360 package or its data.
-        if (project.findProperty("dashCoreLab") == "true") {
+        if (sonaEnabled) {
+            require(project.findProperty("dashCoreLab") != "true") { "Use separate SDK and core lab builds." }
+            applicationIdSuffix = ".sonalab"
+            versionNameSuffix = "-sonalab"
+        } else if (project.findProperty("dashCoreLab") == "true") {
             applicationIdSuffix = ".corelab"
             versionNameSuffix = "-corelab"
         }
