@@ -14,6 +14,7 @@ import android.widget.Toast
 class AvatarActivity:Activity(){
     private var web:WebView?=null
     private var rendererGone=false
+    private var subPage=false
     private lateinit var root:FrameLayout
     private val site="https://360sona.com/"
     override fun onCreate(state:Bundle?){
@@ -22,6 +23,7 @@ class AvatarActivity:Activity(){
         menu()
     }
     private fun menu(){
+        subPage=false
         web?.let{(it.parent as? ViewGroup)?.removeView(it);if(!rendererGone)it.destroy()};web=null;rendererGone=false
         root.removeAllViews()
         val v=MetroOverlay(this,"Avatar Studio • 360sona",listOf("play" to "Open 3D editor in supported browser",
@@ -31,6 +33,7 @@ class AvatarActivity:Activity(){
         root.addView(v,FrameLayout.LayoutParams(-1,-1));v.requestFocus()
     }
     private fun setup(){
+        subPage=true
         root.removeAllViews()
         val v=MetroOverlay(this,"Native Avatar SDK",listOf("info" to "Requires registered DashX360 app and licensed Android SDK",
             "play" to "Open 360sona developer portal","info" to "Read SDK installation instructions","back" to "Back"),{i->
@@ -38,6 +41,7 @@ class AvatarActivity:Activity(){
         },{menu()});root.addView(v,FrameLayout.LayoutParams(-1,-1));v.requestFocus()
     }
     private fun help(){
+        subPage=true
         root.removeAllViews()
         val v=MetroOverlay(this,"Avatar help",listOf("info" to "Mobile screen warning comes from 360sona itself",
             "info" to "If blocked or rendering fails, try a supported browser",
@@ -66,7 +70,7 @@ class AvatarActivity:Activity(){
         w.webChromeClient=object:WebChromeClient(){override fun onPermissionRequest(r:PermissionRequest){r.deny()}}
         w.loadUrl(site);w.requestFocus()
     }
-    override fun onBackPressed(){MetroAudio.back(this);if(web!=null)menu()else menu()}
+    override fun onBackPressed(){MetroAudio.back(this);if(web!=null||subPage)menu()else finish()}
     override fun dispatchKeyEvent(e:KeyEvent):Boolean{if(e.action==KeyEvent.ACTION_DOWN&&e.keyCode==KeyEvent.KEYCODE_BUTTON_MODE){onBackPressed();return true};return super.dispatchKeyEvent(e)}
     override fun onPause(){web?.onPause();super.onPause()}
     override fun onResume(){super.onResume();web?.onResume()}

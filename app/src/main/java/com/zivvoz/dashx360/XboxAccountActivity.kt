@@ -19,7 +19,7 @@ import java.util.concurrent.Executors
 object XboxSession {
     @Volatile private var expiry=0L
     @Volatile private var userToken:String?=null
-    fun authenticated()=userToken!=null&&SystemClock.elapsedRealtime()<expiry
+    fun authenticated():Boolean{if(SystemClock.elapsedRealtime()>=expiry){clear();return false};return userToken!=null}
     fun accept(token:String,expires:Long){userToken=token;expiry=expires}
     fun clear(){userToken=null;expiry=0}
 }

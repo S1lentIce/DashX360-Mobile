@@ -44,7 +44,7 @@ class UpstreamActivity : Activity() {
     private val entryUpdate=object:Runnable{
         override fun run(){
             if(!dashboardForeground||isFinishing||isDestroyed||recoveryMode||!::scene.isInitialized)return
-            if(bootVideo!=null){startupHandler.postDelayed(this,500);return}
+            if(bootVideo!=null||scene.isLoading()){startupHandler.postDelayed(this,500);return}
             if(!prefs.getBoolean("tutorial_seen_v1",false)&&!tutorialRequested){tutorialRequested=true;startActivity(Intent(this@UpstreamActivity,TutorialActivity::class.java));return}
             updater.setForeground(true)
             runCatching{updater.check(false)}.onFailure{reportFailure("update check",it)}
@@ -820,6 +820,7 @@ class UpstreamActivity : Activity() {
         private var loadingAt=0L
         private val iconCache=android.util.LruCache<String,Bitmap>(64)
         private fun ease(t:Float)=1f-(1f-t)*(1f-t)*(1f-t)
+        fun isLoading()=loadingAt!=0L&&SystemClock.uptimeMillis()-loadingAt<1830L
         fun startLoading(){loadingAt=SystemClock.uptimeMillis();invalidate();postDelayed({playSound("startup-after-loading.wav")},1310)}
         private fun animateSlide(from:Float){animation?.cancel();outgoingTab=-1;tabProgress=1f;animation=ValueAnimator.ofFloat(from,0f).apply{duration=260;interpolator=DecelerateInterpolator();addUpdateListener{slide=it.animatedValue as Float;invalidate()};start()}}
         private fun animateFocus(){focusAnimation?.cancel();focusAnimation=ValueAnimator.ofFloat(1f,1.07f).apply{duration=160;interpolator=DecelerateInterpolator();addUpdateListener{focusScale=it.animatedValue as Float;invalidate()};start()}}

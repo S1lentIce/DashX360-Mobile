@@ -88,15 +88,16 @@ class MarketView(
             if(active){p.color=Color.WHITE;p.style=Paint.Style.STROKE;p.strokeWidth=3f;c.drawRect(r,p);p.style=Paint.Style.FILL}
             c.restore()
         }
-        val actions=listOf("A  Select" to 100f,"B  Back" to 330f,"LB  Previous" to 550f,"RB  Next" to 790f)
+        val actions=listOf("A  Select" to 100f,"B  Back" to 330f)+(if(mode=="home")emptyList()else listOf("LB  Previous" to 550f,"RB  Next" to 790f))
         actions.forEach{(label,x)->rect(c,RectF(x,625f,x+200f,680f),0x38404040);text(c,label,x+15,660f,22f)}
         if(mode=="grid"||mode=="list")text(c,(selected+1).coerceAtMost(cards.size).toString()+" / "+cards.size,1040f,665f,22f)
         c.restore()
     }
     private fun focusTo(next:Int){
         if(cards.isEmpty())return
-        selected=next.coerceIn(0,cards.lastIndex);anim?.cancel();anim=ValueAnimator.ofFloat(1f,1.035f).apply{duration=140;interpolator=DecelerateInterpolator();addUpdateListener{focus=it.animatedValue as Float;invalidate()};start()};invalidate()
+        selected=next.coerceIn(if(mode=="tutorial")1 else 0,cards.lastIndex);anim?.cancel();anim=ValueAnimator.ofFloat(1f,1.035f).apply{duration=140;interpolator=DecelerateInterpolator();addUpdateListener{focus=it.animatedValue as Float;invalidate()};start()};invalidate()
     }
+    private fun pageBy(delta:Int){if(mode=="tutorial"){action(if(delta<0)2 else 1);return};if(mode!="home")focusTo(selected+delta*if(mode=="grid")10 else 6)}
     private fun select(){if(cards.getOrNull(selected)?.enabled==true)action(selected)}
     private fun move(dx:Int,dy:Int){
         if(mode=="list"||mode=="tutorial"){focusTo((selected+if(dy!=0)dy else dx).coerceAtLeast(if(mode=="tutorial")1 else 0));return}
@@ -109,8 +110,8 @@ class MarketView(
         when(code){
             KeyEvent.KEYCODE_DPAD_LEFT->move(-1,0);KeyEvent.KEYCODE_DPAD_RIGHT->move(1,0)
             KeyEvent.KEYCODE_DPAD_UP->move(0,-1);KeyEvent.KEYCODE_DPAD_DOWN->move(0,1)
-            KeyEvent.KEYCODE_BUTTON_L1->focusTo(selected-if(mode=="grid")10 else 6)
-            KeyEvent.KEYCODE_BUTTON_R1->focusTo(selected+if(mode=="grid")10 else 6)
+            KeyEvent.KEYCODE_BUTTON_L1->pageBy(-1)
+            KeyEvent.KEYCODE_BUTTON_R1->pageBy(1)
             KeyEvent.KEYCODE_BUTTON_A,KeyEvent.KEYCODE_ENTER,KeyEvent.KEYCODE_DPAD_CENTER->if(e.repeatCount==0)select()
             KeyEvent.KEYCODE_BUTTON_B,KeyEvent.KEYCODE_BACK,KeyEvent.KEYCODE_ESCAPE->{MetroAudio.back(activity);back()}
             else->return super.onKeyDown(code,e)
@@ -129,8 +130,8 @@ class MarketView(
             if(dragMoved)return true
             val dx=x-downX;val dy=y-downY
             if(mode in listOf("grid","list")&&(kotlin.math.abs(dx)>80||kotlin.math.abs(dy)>80)){focusTo(selected+if(mode=="grid"){if(dx+dy<0)10 else -10}else{if(dy<0)4 else -4});return true}
-            if(y in 625f..680f){when(x){in 100f..300f->select();in 330f..530f->{MetroAudio.back(activity);back()};in 550f..750f->focusTo(selected-if(mode=="grid")10 else 6);in 790f..990f->focusTo(selected+if(mode=="grid")10 else 6)};return true}
-            rects().firstOrNull{it.second.contains(x,y)}?.let{focusTo(it.first);select()}
+            if(y in 625f..680f){when(x){in 100f..300f->select();in 330f..530f->{MetroAudio.back(activity);back()};in 550f..750f->pageBy(-1);in 790f..990f->pageBy(1)};return true}
+            rects().firstOrNull{it.second.contains(x,y)&&cards[it.first].enabled}?.let{focusTo(it.first);select()}
         };return true
     }
     override fun onDetachedFromWindow(){anim?.cancel();super.onDetachedFromWindow()}
