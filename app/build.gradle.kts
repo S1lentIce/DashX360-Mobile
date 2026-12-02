@@ -11,8 +11,8 @@ android {
         applicationId = "com.zivvoz.dashx360"
         minSdk = if (file("libs/xendroid-core.aar").exists()) 29 else 24
         targetSdk = 34
-        versionCode = 33
-        versionName = "0.9.6"
+        versionCode = 34
+        versionName = "0.9.7"
         // A lab install never replaces the normal DashX360 package or its data.
         if (project.findProperty("dashCoreLab") == "true") {
             applicationIdSuffix = ".corelab"
@@ -50,6 +50,7 @@ dependencies {
         implementation(files("libs/xendroid-core.aar"))
         implementation("androidx.documentfile:documentfile:1.0.1")
     }
+    implementation("com.google.android.filament:filament-utils-android:1.56.0")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")

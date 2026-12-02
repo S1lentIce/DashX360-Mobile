@@ -186,6 +186,14 @@ jobs:
           "$tools/apksigner" verify --verbose DashX360.apk
           signer=$("$tools/apksigner" verify --print-certs DashX360.apk | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
           test -n "$signer"
+          # Reject accidental key rotation after the first permanently signed release.
+          previous=$(gh release list --limit 100 --json tagName,isPrerelease,isDraft --jq '[.[] | select(.isPrerelease==false and .isDraft==false) | .tagName][0] // empty')
+          if [[ -n "$previous" ]]; then
+            mkdir -p "$RUNNER_TEMP/prior-update"
+            gh release download "$previous" -p update.json -D "$RUNNER_TEMP/prior-update"
+            prior=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["signerSha256"].lower().replace(":",""))' "$RUNNER_TEMP/prior-update/update.json")
+            [[ "$prior" == "$signer" ]] || { echo "::error::Permanent signing certificate changed; refusing incompatible release."; exit 1; }
+          fi
           export VERSION="$version" CODE="$code" TAG="$tag" SIGNER="$signer" APK="DashX360.apk"
           python3 tools/update_manifest.py > update.json
           gh release create "$tag" DashX360.apk update.json --target "$GITHUB_SHA" --title "DashX360 $version" --notes "Signed ARM64 Android release with integrated experimental Xbox 360 core and in-app updates. Native game playback is not yet validated." --latest

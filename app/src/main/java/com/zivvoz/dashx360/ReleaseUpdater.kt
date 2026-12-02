@@ -37,6 +37,8 @@ class ReleaseUpdater(private val activity:Activity) {
     private data class Update(val code:Long,val name:String,val url:String,val hash:String,val signer:String,val preview:Boolean,val notes:String)
     private var selected:Update?=null
     private var pendingPermission=false
+    private var restoring=false
+    private var restoredOnce=false
     private var foreground=false
     private var pendingNotice:Update?=null
     private var dialog:AlertDialog?=null
@@ -55,6 +57,9 @@ class ReleaseUpdater(private val activity:Activity) {
     }
     @Suppress("DEPRECATION")
     private fun version():Long=activity.packageManager.getPackageInfo(activity.packageName,0).let{if(Build.VERSION.SDK_INT>=28)it.longVersionCode else it.versionCode.toLong()}
+    fun autoEnabled()=prefs.getBoolean("auto_check",true)
+    fun toggleAuto(){prefs.edit().putBoolean("auto_check",!autoEnabled()).apply()}
+    fun certificate():String=runCatching{signatures(null).sorted().joinToString(",")}.getOrDefault("Unavailable")
     private fun versionName()=activity.packageManager.getPackageInfo(activity.packageName,0).versionName?:"Unknown"
     fun close(){cancelled.set(true);worker.shutdownNow();dialog?.dismiss();dialog=null}
     fun setForeground(value:Boolean){
@@ -62,6 +67,7 @@ class ReleaseUpdater(private val activity:Activity) {
         if(value)pendingNotice?.let{pendingNotice=null;present(it)}
     }
     private fun present(update:Update){
+        if(!autoEnabled())return
         if(!foreground){pendingNotice=update;return}
         if(dialog?.isShowing==true)return
         selected=update;openPanel()
@@ -100,11 +106,31 @@ class ReleaseUpdater(private val activity:Activity) {
     private fun checking(){notes?.text="";state("Checking GitHub releases…",null,showProgress=true,back="Cancel",backRun={cancelled.set(true);dialog?.dismiss()})}
     private fun mismatch(update:Update){
         notes?.text=""
-        state("Version "+update.name+" is available, but this installation has a different signing certificate. Android cannot replace it safely. A permanently signed APK must be installed once. Back up your data before migration. No browser will be opened.","Check again",{check(true)})
+        state("Version "+update.name+" uses a different signing certificate. Android blocks replacement. Do not uninstall before exporting your data. The developer must retain the same private signing key for all subsequent updates.","Signing details",{signingDetails(update)},back="Later")
     }
+    private fun signingDetails(update:Update){
+        notes?.text="Installed: "+certificate().take(64)+"\nRelease: "+update.signer
+        state("The existing APK cannot be updated by a differently signed APK. Configure permanent signing in the repository. This app will not bypass Android signature checks.","Copy diagnostic",{
+            val cb=activity.getSystemService(android.content.ClipboardManager::class.java)
+            cb.setPrimaryClip(android.content.ClipData.newPlainText("DashX360 signing","Installed: "+certificate()+"\nRelease "+update.name+": "+update.signer))
+            android.widget.Toast.makeText(activity,"Signing report copied",android.widget.Toast.LENGTH_SHORT).show()
+        },back="Back",backRun={mismatch(update)})
+    }
+    private fun savePending(update:Update,permission:Boolean=false){
+        val obj=JSONObject().put("code",update.code).put("name",update.name).put("url",update.url).put("hash",update.hash).put("signer",update.signer).put("preview",update.preview)
+        prefs.edit().putString("pending_update",obj.toString()).putBoolean("pending_permission",permission).commit()
+    }
+    private fun clearPending(){pendingPermission=false;prefs.edit().remove("pending_update").remove("pending_permission").apply()}
+    private fun loadPending():Update?=runCatching{
+        val m=JSONObject(prefs.getString("pending_update","").orEmpty())
+        val v=Update(m.getLong("code"),m.getString("name"),m.getString("url"),m.getString("hash"),m.getString("signer"),m.getBoolean("preview"),"")
+        require(v.code>version()&&v.url.startsWith(prefix)&&v.hash.matches(Regex("[0-9a-f]{64}"))&&v.signer.matches(Regex("[0-9a-f]{64}")))
+        v
+    }.getOrNull()
     private fun candidates():List<Update>{
         val releases=JSONArray(jsonText(api,4*1024*1024))
         val updates=mutableListOf<Update>()
+        var attempted=0;var failed=0
         for(i in 0 until releases.length()){
             if(cancelled.get())break
             val r=releases.optJSONObject(i)?:continue;if(r.optBoolean("draft"))continue
@@ -116,19 +142,22 @@ class ReleaseUpdater(private val activity:Activity) {
             if(target.size==3&&currentName.size==3&&(target[0]*1000000L+target[1]*1000L+target[2])<(currentName[0]*1000000L+currentName[1]*1000L+currentName[2]))continue
             val meta=list.firstOrNull{it.optString("name")=="update.json"}?:continue
             val url=meta.optString("browser_download_url");if(!url.startsWith(prefix))continue
+            attempted++
             runCatching{
                 val m=JSONObject(jsonText(url,65536));val download=m.getString("url");val hash=m.getString("sha256").lowercase();val signer=m.optString("signerSha256").replace(":","").lowercase()
                 require(download.startsWith(prefix)&&hash.matches(Regex("[0-9a-f]{64}"))&&signer.matches(Regex("[0-9a-f]{64}"))&&list.any{it.optString("browser_download_url")==download&&it.optString("name") in listOf("DashX360.apk","DashX360-preview.apk")})
                 Update(m.getLong("versionCode"),m.getString("versionName"),download,hash,signer,r.optBoolean("prerelease"),r.optString("body").take(600))
-            }.getOrNull()?.let{updates.add(it)}
+            }.onFailure{failed++}.getOrNull()?.let{updates.add(it)}
         }
+        if(attempted>0&&failed==attempted)error("Update manifests unavailable or invalid")
         return updates.sortedWith(compareByDescending<Update>{it.code}.thenBy{it.preview})
     }
     fun check(manual:Boolean){
+        if(!manual&&!autoEnabled())return
         if(activity.packageName.endsWith(".corelab")){if(manual)state("Core laboratory build. Normal releases do not update this separate installation.","Back",{dialog?.dismiss()});return}
         if(worker.isShutdown||!busy.compareAndSet(false,true))return
         val now=System.currentTimeMillis()
-        if(!manual&&(dialog?.isShowing==true||pendingPermission)){busy.set(false);return}
+        if(!manual&&(dialog?.isShowing==true||pendingPermission||restoring)){busy.set(false);return}
         cancelled.set(false)
         if(manual)checking()
         worker.execute{
@@ -177,7 +206,7 @@ class ReleaseUpdater(private val activity:Activity) {
     }
     private fun download(update:Update){
         if(worker.isShutdown||!busy.compareAndSet(false,true))return
-        cancelled.set(false)
+        selected=update;cancelled.set(false)
         state("Preparing update "+update.name+"…",null,showProgress=true,back="Cancel",backRun={cancelled.set(true);detail?.text="Cancelling…"})
         worker.execute{
             val tmp=File(directory,"download.tmp.apk")
@@ -185,7 +214,7 @@ class ReleaseUpdater(private val activity:Activity) {
                 // Reuse an already verified private cached APK after permission or installer cancellation.
                 val cached=apk.isFile&&runCatching{verify(apk,update)}.isSuccess
                 if(!cached){
-                    apk.delete();tmp.delete()
+                    clearPending();apk.delete();tmp.delete()
                     val c=conn(update.url)
                     try{
                         require(c.responseCode==200){"Download failed"}
@@ -210,7 +239,8 @@ class ReleaseUpdater(private val activity:Activity) {
                     require(!cancelled.get()&&tmp.renameTo(apk))
                 }
                 if(cancelled.get())error("Cancelled")
-                ui{if(!cancelled.get()){state("Update downloaded and verified. Ready to install.","Install now",{install()});install()}}
+                savePending(update)
+                ui{if(!cancelled.get()){state("Update downloaded and verified. Ready to install.","Install now",{install()});installVerified()}}
             }catch(e:Exception){
                 android.util.Log.w("DashX360Update","Update download failed",e)
                 ui{state(if(cancelled.get())"Download cancelled." else "Update not installed: "+(e.message?:"download or verification failed"),"Retry",{download(update)})}
@@ -218,21 +248,54 @@ class ReleaseUpdater(private val activity:Activity) {
         }
     }
     fun resumeInstaller(){
-        if(!pendingPermission)return
-        if(Build.VERSION.SDK_INT<26||activity.packageManager.canRequestPackageInstalls()){pendingPermission=false;install()}
+        if(worker.isShutdown)return
+        if(pendingPermission||prefs.getBoolean("pending_permission",false)){
+            pendingPermission=false
+            prefs.edit().putBoolean("pending_permission",false).apply()
+            val update=selected?:loadPending()
+            if(update!=null){selected=update;install();return}
+        }
+        if(restoredOnce||restoring)return
+        restoredOnce=true
+        val update=loadPending()
+        if(update==null){clearPending();return}
+        if(!apk.isFile){clearPending();return}
+        selected=update;restoring=true
+        // Do not interrupt the setup/tutorial: the foreground check presents this on return.
+        pendingNotice=update
+        restoring=false
     }
     private fun install(){
-        if(!apk.isFile){state("Update file missing.","Check again",{check(true)});return}
+        val update=selected?:loadPending()
+        if(update==null||!apk.isFile){clearPending();state("Update file missing or expired.","Check again",{check(true)});return}
+        if(worker.isShutdown||!busy.compareAndSet(false,true))return
+        cancelled.set(false)
+        state("Rechecking downloaded APK…",null,showProgress=true,back="Cancel",backRun={cancelled.set(true)})
+        worker.execute{
+            try{
+                verify(apk,update);if(cancelled.get())return@execute
+                savePending(update)
+                ui{if(!cancelled.get())installVerified()}
+            }catch(e:Exception){clearPending();ui{state("Update verification failed. Download again.","Download",{download(update)})}}
+            finally{busy.set(false)}
+        }
+    }
+    private fun installVerified(){
+        val update=selected?:loadPending()?:return
+        if(!apk.isFile){clearPending();state("Update file missing.","Check again",{check(true)});return}
+        if(!foreground){pendingNotice=update;return}
         if(Build.VERSION.SDK_INT>=26&&!activity.packageManager.canRequestPackageInstalls()){
-            state("Allow DashX360 to install apps once in Android settings. The downloaded APK will be kept.","Allow installation",{
-                pendingPermission=true
-                runCatching{activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+activity.packageName)))}.onFailure{pendingPermission=false;state("Could not open Android permissions.","Try again",{install()})}
+            state("Allow DashX360 to install apps once in Android settings. Your verified APK stays downloaded.","Allow installation",{
+                pendingPermission=true;savePending(update,true)
+                runCatching{activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+activity.packageName)))}.onFailure{pendingPermission=false;savePending(update);state("Could not open Android permissions.","Try again",{install()})}
             })
             return
         }
-        pendingPermission=false
-        state("Confirm the Android installation. Your profile and library are preserved when signatures match. Android restarts the app process after replacing the APK.","Install again",{install()})
-        val uri=FileProvider.getUriForFile(activity,activity.packageName+".updates",apk)
-        runCatching{activity.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))}.onFailure{state("Unable to open Android installer.","Try again",{install()})}
+        pendingPermission=false;savePending(update)
+        state("Confirm the Android installation. With the same signature, your profile, games and saves remain. Android may close DashX360 to apply the update.","Install again",{install()})
+        runCatching{
+            val uri=FileProvider.getUriForFile(activity,activity.packageName+".updates",apk)
+            activity.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        }.onFailure{state("Unable to open Android installer.","Try again",{install()})}
     }
 }

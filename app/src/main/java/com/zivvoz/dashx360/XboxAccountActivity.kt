@@ -57,7 +57,7 @@ class XboxAccountActivity:Activity(){
     }
     private fun diagnostics(){page("Account status",listOf("info" to if(XboxSession.authenticated())"Xbox user authentication succeeded" else "No active Xbox authorization",
         "info" to "XSTS/title permissions and profile sync are not integrated",
-        "info" to "This session ends when DashX360 process stops","back" to "Back")){menu()}}
+        "info" to "This session ends when DashX360 process stops or expires","exit" to "Clear local authorization","back" to "Back")){i->if(i==3)XboxSession.clear();menu()}}
     private fun help(){page("Developer setup",listOf("info" to "Register your own app with personal Microsoft accounts enabled",
         "info" to "Enable public client flows and obtain Xbox scope authorization",
         "info" to "Enter only your Application (client) ID, never a secret",

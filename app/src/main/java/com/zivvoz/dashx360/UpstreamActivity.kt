@@ -56,6 +56,7 @@ class UpstreamActivity : Activity() {
             }
             if(!prefs.getBoolean("tutorial_seen_v2",false)&&!tutorialRequested){tutorialRequested=true;startActivity(Intent(this@UpstreamActivity,TutorialActivity::class.java));return}
             updater.setForeground(true)
+            runCatching{updater.resumeInstaller()}
             runCatching{updater.check(false)}.onFailure{reportFailure("update check",it)}
         }
     }
@@ -160,6 +161,8 @@ class UpstreamActivity : Activity() {
             item("Manage My Games","Select apps for the game library."){external{manageGames()}},
             item("Achievements","View your local achievements and Gamerscore."){achievements()},
             item("System Update","Check, download and install updates inside DashX360.",{packageManager.getPackageInfo(packageName,0).versionName?:""}){external{updater.check(true)}},
+            item("Automatic update checks","Notify when a compatible or newer release is available.",{if(updater.autoEnabled())"On" else "Off"}){updater.toggleAuto();scene.invalidate()},
+            item("Update signing certificate","Copy installed signing fingerprint for update diagnosis."){getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("DashX360 signing",updater.certificate()));Toast.makeText(this,"Signing fingerprint copied",Toast.LENGTH_SHORT).show()},
             item("Android settings","Open device settings when a system feature requires it."){external{startActivity(Intent(Settings.ACTION_SETTINGS))}}
         ))
     }
@@ -309,7 +312,7 @@ class UpstreamActivity : Activity() {
         if(Build.VERSION.SDK_INT>=30){window.setDecorFitsSystemWindows(false);window.insetsController?.apply{hide(WindowInsets.Type.systemBars());systemBarsBehavior=WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE}}
         else window.decorView.systemUiVisibility = 5894
     }
-    override fun onResume(){super.onResume();dashboardForeground=true;runCatching{immersive()};installedCache=null;if(::scene.isInitialized){awards.refreshLegacy();scene.clearArtwork();scene.requestFocus();runCatching{updater.resumeInstaller()};startupHandler.removeCallbacks(entryUpdate);startupHandler.postDelayed(entryUpdate,1800)}}
+    override fun onResume(){super.onResume();dashboardForeground=true;runCatching{immersive()};installedCache=null;if(::scene.isInitialized){awards.refreshLegacy();scene.clearArtwork();scene.requestFocus();startupHandler.removeCallbacks(entryUpdate);startupHandler.postDelayed(entryUpdate,1800)}}
     override fun onPause(){dashboardForeground=false;startupHandler.removeCallbacks(entryUpdate);runCatching{updater.setForeground(false)};super.onPause()}
     override fun onWindowFocusChanged(hasFocus:Boolean){super.onWindowFocusChanged(hasFocus);if(hasFocus)runCatching{immersive()}}
     private fun chooseZip(){
